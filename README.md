@@ -234,6 +234,16 @@ k90rewrite/
 
 如果你不完全理解上述风险，请不要使用。
 
+## 开发说明
+
+本工具的后端重构、界面设计、以及大量真机问题的排查，由以下 AI 模型辅助完成：
+
+- **DeepSeek V4.1 flash**
+- **ChatGPT 6.1 sol**
+- **MiniMax M4**
+
+代码、安全判断、刷写流程的最终责任仍在作者。AI 参与的是实现与排错，不是决策。
+
 ## 致谢
 
 - 底层引导链 / XNU 移植：[@iola1999](https://github.com/iola1999/hackios-redmi-k90-annibale)
