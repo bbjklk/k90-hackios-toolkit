@@ -47,25 +47,31 @@
     <!-- 标题栏：红绿灯 + 居中标题 + 工具按钮（整条可拖拽窗口） -->
     <header class="titlebar" id="titlebar">
       <div class="lights" id="lights">
-        <button class="light close" id="win-close" title="关闭" aria-label="关闭">
+        <button class="light close" id="win-close" title="关闭" aria-label="关闭" data-i18n-title="win.close">
           <svg viewBox="0 0 12 12"><path d="M3.4 3.4l5.2 5.2M8.6 3.4 3.4 8.6"/></svg>
         </button>
-        <button class="light min" id="win-min" title="最小化" aria-label="最小化">
+        <button class="light min" id="win-min" title="最小化" aria-label="最小化" data-i18n-title="win.min">
           <svg viewBox="0 0 12 12"><path d="M2.6 6h6.8"/></svg>
         </button>
-        <button class="light max" id="win-max" title="最大化 / 还原" aria-label="最大化">
+        <button class="light max" id="win-max" title="最大化 / 还原" aria-label="最大化" data-i18n-title="win.max">
           <svg viewBox="0 0 12 12"><path d="M2.6 2.6h4.2v4.2z" stroke="none"/><path d="M9.4 9.4H5.2V5.2z" stroke="none"/></svg>
         </button>
       </div>
 
       <!-- 外观切换：浅色 / 深色 -->
       <div class="theme-switch" id="theme-switch" role="group" aria-label="外观">
-        <button class="ts-btn on" id="theme-light" data-theme="light" title="浅色外观" aria-label="浅色外观">
+        <button class="ts-btn on" id="theme-light" data-theme="light" title="浅色外观" aria-label="浅色外观" data-i18n-title="theme.light">
           <svg class="ico"><use href="#i-sun"/></svg>
         </button>
-        <button class="ts-btn" id="theme-dark" data-theme="dark" title="深色外观" aria-label="深色外观">
+        <button class="ts-btn" id="theme-dark" data-theme="dark" title="深色外观" aria-label="深色外观" data-i18n-title="theme.dark">
           <svg class="ico"><use href="#i-moon"/></svg>
         </button>
+      </div>
+
+      <!-- 语言切换：中文 / English -->
+      <div class="lang-switch" id="lang-switch" role="group" aria-label="语言">
+        <button class="ts-btn on" id="lang-zh" data-lang="zh" title="中文" aria-label="中文">中</button>
+        <button class="ts-btn" id="lang-en" data-lang="en" title="English" aria-label="English">EN</button>
       </div>
 
       <div class="tb-title">
@@ -76,7 +82,7 @@
 
       <div class="tb-right">
         <span class="workdir" id="workdir"></span>
-        <button class="tb-btn" id="btn-refresh" title="刷新设备状态" aria-label="刷新设备状态">
+        <button class="tb-btn" id="btn-refresh" title="刷新设备状态" aria-label="刷新设备状态" data-i18n-title="btn.refresh">
           <svg class="ico"><use href="#i-refresh"/></svg>
         </button>
       </div>
@@ -87,82 +93,82 @@
       <aside class="side" id="side">
         <div class="side-scroll">
           <section>
-            <div class="section-title">刷机与恢复</div>
+            <div class="section-title" data-i18n="sec.flash">刷机与恢复</div>
             <button class="btn primary" data-action="RunInstall">
-              <svg class="ico"><use href="#i-install"/></svg><span class="label">完整部署 iOS</span>
+              <svg class="ico"><use href="#i-install"/></svg><span class="label" data-i18n="btn.install">完整部署 iOS</span>
             </button>
             <button class="btn accent" data-action="RunFastFlash">
-              <svg class="ico"><use href="#i-zap"/></svg><span class="label">重刷 boot（快速通道）</span>
+              <svg class="ico"><use href="#i-zap"/></svg><span class="label" data-i18n="btn.fastflash">重刷 boot（快速通道）</span>
             </button>
             <button class="btn accent" data-action="RunBackToAndroid">
-              <svg class="ico"><use href="#i-phone"/></svg><span class="label">一键回安卓（切 a 槽）</span>
+              <svg class="ico"><use href="#i-phone"/></svg><span class="label" data-i18n="btn.backtoandroid">一键回安卓（切 a 槽）</span>
             </button>
             <button class="btn danger" data-action="RunRestore">
-              <svg class="ico"><use href="#i-restore"/></svg><span class="label">恢复安卓（原厂 GPT）</span>
+              <svg class="ico"><use href="#i-restore"/></svg><span class="label" data-i18n="btn.restore">恢复安卓（原厂 GPT）</span>
             </button>
           </section>
 
           <section>
-            <div class="section-title">环境与只读诊断</div>
+            <div class="section-title" data-i18n="sec.diag">环境与只读诊断</div>
             <button class="btn primary" data-action="RunEnvFix">
-              <svg class="ico"><use href="#i-wrench"/></svg><span class="label">一键部署环境（自动补齐）</span>
+              <svg class="ico"><use href="#i-wrench"/></svg><span class="label" data-i18n="btn.envfix">一键部署环境（自动补齐）</span>
             </button>
             <button class="btn" data-action="RunTriage">
-              <svg class="ico"><use href="#i-search"/></svg><span class="label">状态分诊（卡住先点这个）</span>
+              <svg class="ico"><use href="#i-search"/></svg><span class="label" data-i18n="btn.triage">状态分诊（卡住先点这个）</span>
             </button>
             <button class="btn" data-action="RunEnvCheck">
-              <svg class="ico"><use href="#i-list"/></svg><span class="label">环境检查</span>
+              <svg class="ico"><use href="#i-list"/></svg><span class="label" data-i18n="btn.envcheck">环境检查</span>
             </button>
             <button class="btn" data-action="RunMigrate">
-              <svg class="ico"><use href="#i-db"/></svg><span class="label">升级数据盘检查</span>
+              <svg class="ico"><use href="#i-db"/></svg><span class="label" data-i18n="btn.migrate">升级数据盘检查</span>
             </button>
             <button class="btn" data-action="RunHealth">
-              <svg class="ico"><use href="#i-activity"/></svg><span class="label">设备体检</span>
+              <svg class="ico"><use href="#i-activity"/></svg><span class="label" data-i18n="btn.health">设备体检</span>
             </button>
             <button class="btn" data-action="RunFirmware">
-              <svg class="ico"><use href="#i-files"/></svg><span class="label">固件比对</span>
+              <svg class="ico"><use href="#i-files"/></svg><span class="label" data-i18n="btn.firmware">固件比对</span>
             </button>
             <button class="btn" data-action="RunFirmwareExport">
-              <svg class="ico"><use href="#i-export"/></svg><span class="label">固件比对并导出</span>
+              <svg class="ico"><use href="#i-export"/></svg><span class="label" data-i18n="btn.fwexport">固件比对并导出</span>
             </button>
             <button class="btn" data-action="RunFirmwareBaseline">
-              <svg class="ico"><use href="#i-save"/></svg><span class="label">保存固件基线</span>
+              <svg class="ico"><use href="#i-save"/></svg><span class="label" data-i18n="btn.fwbaseline">保存固件基线</span>
             </button>
             <button class="btn" data-action="RunDiag">
-              <svg class="ico"><use href="#i-box"/></svg><span class="label">导出诊断包</span>
+              <svg class="ico"><use href="#i-box"/></svg><span class="label" data-i18n="btn.diag">导出诊断包</span>
             </button>
             <button class="btn" data-action="RunClearPreview">
-              <svg class="ico"><use href="#i-eye"/></svg><span class="label">清理预览</span>
+              <svg class="ico"><use href="#i-eye"/></svg><span class="label" data-i18n="btn.clearpreview">清理预览</span>
             </button>
           </section>
 
           <section>
-            <div class="section-title">清理（会删文件）</div>
+            <div class="section-title" data-i18n="sec.clean">清理（会删文件）</div>
             <button class="btn danger" data-action="RunClear">
-              <svg class="ico"><use href="#i-trash"/></svg><span class="label">清理缓存与残留</span>
+              <svg class="ico"><use href="#i-trash"/></svg><span class="label" data-i18n="btn.clear">清理缓存与残留</span>
             </button>
           </section>
 
           <section>
-            <div class="section-title">说明与入口</div>
+            <div class="section-title" data-i18n="sec.help">说明与入口</div>
             <button class="btn" data-action="RunBootInfo">
-              <svg class="ico"><use href="#i-book"/></svg><span class="label">开机 / 切换说明</span>
+              <svg class="ico"><use href="#i-book"/></svg><span class="label" data-i18n="btn.bootinfo">开机 / 切换说明</span>
             </button>
             <button class="btn" data-action="RunDisclaimer">
-              <svg class="ico"><use href="#i-info"/></svg><span class="label">免责声明与开源致谢</span>
+              <svg class="ico"><use href="#i-info"/></svg><span class="label" data-i18n="btn.disclaimer">免责声明与开源致谢</span>
             </button>
             <button class="btn" data-action="openWorkDir">
-              <svg class="ico"><use href="#i-folder"/></svg><span class="label">打开工作目录</span>
+              <svg class="ico"><use href="#i-folder"/></svg><span class="label" data-i18n="btn.opendir">打开工作目录</span>
             </button>
             <button class="btn" data-action="openRepo">
-              <svg class="ico"><use href="#i-link"/></svg><span class="label">上游仓库与作者</span>
+              <svg class="ico"><use href="#i-link"/></svg><span class="label" data-i18n="btn.repo">上游仓库与作者</span>
             </button>
           </section>
         </div>
 
         <div class="side-foot">
           <span class="status-dot" id="status-dot"></span>
-          <span id="status-text">就绪</span>
+          <span id="status-text" data-i18n="status.ready">就绪</span>
           <span class="build" id="build"></span>
         </div>
       </aside>
@@ -172,15 +178,15 @@
         <div class="main-head">
           <div class="main-title">
             <svg class="ico"><use href="#i-terminal"/></svg>
-            <span>执行日志</span>
+            <span data-i18n="main.log">执行日志</span>
             <span class="sub" id="version">REDMI K90 · annibale</span>
           </div>
           <div class="main-actions">
             <button class="chip-btn" id="btn-follow" title="日志已暂停跟随，点击回到最新">
-              <svg class="ico"><use href="#i-down"/></svg>回到最新
+              <svg class="ico"><use href="#i-down"/></svg><span data-i18n="btn.follow">回到最新</span>
             </button>
             <button class="chip-btn always" id="btn-clear" title="清空日志">
-              <svg class="ico"><use href="#i-trash"/></svg>清空
+              <svg class="ico"><use href="#i-trash"/></svg><span data-i18n="btn.clearLog">清空</span>
             </button>
           </div>
         </div>
@@ -198,25 +204,26 @@
           <span class="ask-icon"><svg class="ico"><use href="#i-keyboard"/></svg></span>
           <div class="ask-prompt" id="ask-prompt"></div>
           <input type="text" id="ask-input" autocomplete="off" spellcheck="false" />
-          <button class="ask-submit" id="ask-submit">回车确认</button>
-          <button class="ask-abort" id="ask-abort">中止</button>
+          <button class="ask-submit" id="ask-submit" data-i18n="ask.submit">回车确认</button>
+          <button class="ask-abort" id="ask-abort" data-i18n="ask.abort">中止</button>
         </div>
 
         <!-- 设备状态卡片 -->
         <div class="devbar" id="devbar">
-          <div class="dev-item"><label>连接</label><span id="dev-state">离线</span></div>
-          <div class="dev-item"><label>型号</label><span id="dev-model">-</span></div>
-          <div class="dev-item"><label>系统</label><span id="dev-os">-</span></div>
-          <div class="dev-item"><label>槽位</label><span id="dev-slot">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.conn">连接</label><span id="dev-state" data-i18n="dev.offline">离线</span></div>
+          <div class="dev-item"><label data-i18n="dev.model">型号</label><span id="dev-model">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.os">系统</label><span id="dev-os">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.slot">槽位</label><span id="dev-slot">-</span></div>
           <div class="dev-item"><label>Root</label><span id="dev-root">-</span></div>
-          <div class="dev-item"><label>引导</label><span id="dev-vb">-</span></div>
-          <div class="dev-item"><label>电量</label><span id="dev-batt">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.vb">引导</label><span id="dev-vb">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.batt">电量</label><span id="dev-batt">-</span></div>
         </div>
-        <div class="devfoot" id="devfoot">连接状态每 3 秒自动刷新</div>
+        <div class="devfoot" id="devfoot" data-i18n="devfoot">连接状态每 3 秒自动刷新</div>
       </main>
     </div>
   </div>
   <script src="wailsbridge.js"></script>
+  <script src="i18n.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

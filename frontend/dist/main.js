@@ -240,11 +240,8 @@ const devMap = {
   state: 'dev-state', model: 'dev-model', os: 'dev-os', slot: 'dev-slot',
   root: 'dev-root', vb: 'dev-vb', batt: 'dev-batt'
 };
-const stateText = {
-  ok: '已连接', offline: '离线', unauthorized: '未授权', multi: '多台设备',
-  fastboot: 'fastboot', recovery: 'recovery', 'no-adb': '缺 adb', error: '探测失败',
-  busy: '任务执行中'
-};
+// 状态文字走 i18n.js 的 tState，切换语言后不会被轮询覆盖回中文
+  const stateText = { get: (k) => (typeof tState === 'function' ? tState(k, k) : k) };
 function cls(el, key, val) {
   el.className = '';
   if (key === 'state') {
@@ -268,7 +265,7 @@ function pollDevice() {
       const el = document.getElementById(id);
       if (!el) continue;
       let v = info[k];
-      if (k === 'state') v = stateText[v] || v || '离线';
+      if (k === 'state') v = stateText.get(v) || v || (typeof tState === 'function' ? tState('offline') : '离线');
       if (k === 'root') v = v === 'yes' ? '已获取' : (v ? '拿不到' : '-');
       if (k === 'slot' && v) v = v.replace('_', '');
       el.textContent = v || '-';
@@ -305,3 +302,6 @@ App.call('GetHistory').then(hist => {
 pollDevice();
 setInterval(pollDevice, 3000);
 setInterval(syncGate, 2000);
+
+// 界面双语：首帧应用上次选择并绑定切换按钮
+if (typeof initLangSwitch === 'function') initLangSwitch();
