@@ -131,6 +131,8 @@ type Config struct {
 	ToolBuild    string
 	// VarGiBOverride 命令行指定的数据盘容量（0 = 没指定，部署时问一次）
 	VarGiBOverride int
+	// NewerUpstream 上游有更新版本但本工具还没适配时的版本号（仅用于提示）
+	NewerUpstream string
 }
 
 // NewConfig 初始化路径（等价 hackios.ps1 line 163-185）
@@ -146,11 +148,8 @@ func NewConfig(workDir string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 先取内置默认，再尝试跟随上游（失败就用内置，不阻塞）
-	rel := KnownReleases[LatestReleaseVer]
-	if up, ok := fetchUpstreamRelease(); ok {
-		rel = up
-	}
+	// 版本策略：只用白名单里验证过的版本；上游有新版只提示不自动跟。
+	rel, notice := resolveRelease()
 	c := &Config{
 		WorkDir:   filepath.Clean(abs),
 		BackupDir: filepath.Join(abs, "backup"),
@@ -159,6 +158,9 @@ func NewConfig(workDir string) (*Config, error) {
 		BundleDir: filepath.Join(abs, "error_logs"),
 		Carve:     DefaultCarve,
 		Release:   rel,
+	}
+	if notice != nil {
+		c.NewerUpstream = notice.Latest
 	}
 	for _, d := range []string{c.BackupDir, c.CarveDir, c.LogDir, c.BundleDir} {
 		if err := os.MkdirAll(d, 0755); err != nil {

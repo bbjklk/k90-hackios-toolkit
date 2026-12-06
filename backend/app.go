@@ -136,6 +136,10 @@ func (a *App) OnStartup(ctx context.Context) {
 		a.log.Emit("    · "+line, ColorDarkGray)
 	}
 	a.log.Emit("", ColorDefault)
+	if a.cfg.NewerUpstream != "" {
+		a.log.Emit("  [!] 上游已发布 "+a.cfg.NewerUpstream+"，本工具适配到 "+a.cfg.Release.Ver+"，不会自动跟随。", ColorYellow)
+		a.log.Note("     新版可能改了脚本参数，等适配版发布后再升级。")
+	}
 	if a.cfg.DryRun {
 		a.log.Emit("  [DryRun] 已开启：下载镜像时只打印不落盘。", ColorYellow)
 	}
