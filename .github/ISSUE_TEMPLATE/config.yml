@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 上游项目（真正的移植在这里）
+    url: https://github.com/iola1999/hackios-redmi-k90-annibale
+    about: loader、内核、系统盘、合成脚本都是上游做的。iOS 功能相关的问题请去那边。
+  - name: 上游体验说明
+    url: https://github.com/iola1999/hackios-redmi-k90-annibale/blob/main/docs/user-guide.md
+    about: 手工部署的完整步骤。本工具就是把这份文档变成按钮。

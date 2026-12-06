@@ -1,0 +1,89 @@
+name: 出问题了 / 卡住了
+description: 部署过程中报错、卡在某一步、或者手机起不来
+title: "[问题] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 先看这三条
+
+        1. **手机完全开不了机**（黑屏、无限重启、进不了 fastboot）→ 这不是本工具能修的，直接 9008 线刷或找售后。本仓库不提供救砖支持。
+        2. **能进 fastboot 但进不了 Android** → 先跑工具里的「一键回安卓（切 a 槽）」或 `fastboot set_active a`。
+        3. **能进 Android 但 iOS 起不来** → 先跑「状态分诊」，把结果贴上来。
+
+        ---
+
+  - type: dropdown
+    id: step
+    attributes:
+      label: 卡在哪一步
+      description: 对应工具日志里的阶段名
+      options:
+        - 下载 Release / 校验 SHA-256
+        - 准备 iOS 系统镜像（下载解密 dmg）
+        - 读取手机固件
+        - 合成 boot-ios.img
+        - 备份关键分区与 GPT
+        - 临时启动验证屏幕（验屏）
+        - 确认数据盘容量 / 分区规划
+        - 写入 iOS 系统盘
+        - 重启 Android / 建立 APFS 数据卷
+        - 刷入 loader
+        - 其他模式（分诊 / 体检 / 固件比对 / 恢复）
+        - 工具根本打不开
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      description: 型号 + Android 版本 + ROM，例如「2510DRK44C / HyperOS 2.0 / OS4.0.6.0.XPKCNXM」
+      placeholder: REDMI K90 2510DRK44C / HyperOS 2.0 / OS4.0.6.0.XPKCNXM
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 工具版本
+      description: 工具左下角或日志第一行显示的版本号
+      placeholder: v5.1+bc3c3390
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 具体现象
+      description: 报了什么错？屏幕上是什么？做了什么操作之后出现的？
+      placeholder: |
+        点了「完整部署 iOS」，走到「合成 boot-ios.img」时报错：
+        assemble.py 退出码 1，最后几行是 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diag
+    attributes:
+      label: 诊断包内容（可选但强烈建议）
+      description: |
+        工具里点「导出诊断包」，会生成一个 zip。把它解压后，把 `logs/` 里对应时间的日志贴上来。
+
+        **贴之前删掉你的 Wi-Fi MAC 和序列号。**
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已经读过 README 里的「风险与免责声明」
+          required: true
+        - label: 我已经备份了关键分区（backup/ 和 carve/ 目录还在）
+          required: true
+        - label: 我知道刷机有变砖风险，出问题不全怪工具
+          required: true

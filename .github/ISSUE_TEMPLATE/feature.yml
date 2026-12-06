@@ -1,0 +1,57 @@
+name: 功能建议
+description: 想要某个功能、或者发现某个流程可以更顺
+title: "[建议] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说清楚：**这个工具只负责“把上游的东西装上去”，不负责让 iOS 更好用。**
+
+        所以下面这类建议不用提，提了也做不了：
+
+        - 让声音 / 基带 / 蓝牙工作 —— 这是上游移植的进度，不在本工具范围内
+        - 让 iOS 更流畅 / 更省电 —— 同上
+        - 支持别的机型 —— 本工具只适配 K90（annibale）
+
+        至于这些，欢迎提：
+
+        - 流程上某一步容易误操作，想加个提示或校验
+        - 报错信息看不懂，想要更具体的说明
+        - 某个诊断功能缺失
+
+        ---
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及哪部分
+      options:
+        - 完整部署流程
+        - 分区 / 数据盘
+        - 备份与恢复
+        - 诊断 / 分诊 / 固件比对
+        - 界面与交互
+        - 文档
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你希望怎么做
+      description: 描述你遇到的情况，以及希望工具怎么处理
+      placeholder: |
+        我在「确认数据盘容量」这一步犹豫了很久，不知道该填多少。
+        希望能显示「当前 /data 剩余 X GB，选 32 GB 后还剩 Y GB」这样的实时提示。
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么需要（可选）
+      description: 这个改动能解决什么实际问题？
+    validations:
+      required: false
