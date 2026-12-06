@@ -33,6 +33,7 @@ func (a *App) runNode(name string, fn func() error) error {
 			return errAborted
 		}
 		a.log.Err(fmt.Sprintf("「%s」失败：%s", name, fmtErr(err)))
+		a.printRecoveryHint(name)
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	if a.Aborted() {

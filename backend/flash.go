@@ -203,12 +203,18 @@ func (a *App) stepWriteImages(p *Plan) error {
 	if err := a.checkPhoneFreeSpace(12); err != nil {
 		return err
 	}
+	// 不管成功失败，最后都把 /data/local/tmp 里的暂存镜像删掉：
+	// 三个 dmg 加起来 15 GB，留在手机上会一直占着空间。
+	defer func() {
+		a.invokeAdb("rm -f /data/local/tmp/os.dmg /data/local/tmp/systemos.dmg /data/local/tmp/appos.dmg", true, true)
+	}()
 	type img struct { f string; seek int64 }
 	imgs := []img{
 		{"os.dmg", p.DarwinFirst},
 		{"systemos.dmg", p.DarwinFirst + 2382336},
 		{"appos.dmg", p.DarwinFirst + 3666944},
 	}
+	done := 0
 	for _, m := range imgs {
 		src := filepath.Join(a.cfg.RelDir, "ipsw", m.f)
 		info, err := os.Stat(src)
@@ -234,6 +240,8 @@ func (a *App) stepWriteImages(p *Plan) error {
 		if got != expect { return fmt.Errorf("%s 回读校验失败：device=%s host=%s", m.f, got, expect) }
 		short := got; if len(short) > 16 { short = short[:16] }
 		a.log.Ok(fmt.Sprintf("%s 已写入并校验（%d 块，%s）", m.f, blocks, short))
+		done++
+		a.stageProgress(done*100/len(imgs), fmt.Sprintf("%d/%d 个镜像", done, len(imgs)))
 	}
 	return nil
 }

@@ -107,6 +107,9 @@ App.on('task:start', (d) => {
   statusDot.classList.add('busy');
   statusText.textContent = '执行中：' + (d && d.label ? d.label : '');
 });
+// 任务结束后后端要求立刻刷新设备状态（写操作改过槽位/分区）
+App.on('device-refresh', () => pollDevice());
+
 App.on('task:done', (d) => {
   busy = false;
   setButtonsEnabled(true);

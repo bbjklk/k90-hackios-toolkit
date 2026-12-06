@@ -168,3 +168,34 @@ func (a *App) checkHostFreeSpace(needGB float64) error {
 	a.log.Ok(fmt.Sprintf("磁盘可用 %.1f GB（需要约 %.0f GB）", free, needGB))
 	return nil
 }
+
+// printRecoveryHint 任一阶段失败后打印「现在该做什么」。
+//
+// 用户在这个时候最慌，最需要的是三件事：手机现在什么状态、备份在哪、怎么退回去。
+func (a *App) printRecoveryHint(stage string) {
+	a.log.Emit("", ColorDefault)
+	a.log.Big("R E C O V E R Y", "先别慌，按顺序看", "手机现在的状态决定下一步", "")
+
+	a.log.Emit("   1) 手机现在是什么状态？", ColorYellow)
+	a.log.Note("· 能进 Android 系统     → 什么都不用修，重跑这一步就行")
+	a.log.Note("· 停在 fastboot 黑屏     → fastboot set_active a && fastboot reboot")
+	a.log.Note("· 停在 loader 菜单       → 菜单里选 [2] BOOT ANDROID")
+	a.log.Note("· 完全黑屏、长按电源没反应 → 9008 线刷（本工具不提供救砖）")
+
+	a.log.Emit("", ColorDefault)
+	a.log.Emit("   2) 备份在哪", ColorYellow)
+	a.log.Note("· GPT 原表：" + a.cfg.CarveDir)
+	a.log.Note("· 关键分区：" + a.cfg.BackupDir)
+	a.log.Note("· 日志与诊断：" + a.cfg.LogDir + " / " + a.cfg.BundleDir)
+
+	a.log.Emit("", ColorDefault)
+	a.log.Emit("   3) 怎么退回去", ColorYellow)
+	a.log.Note("· 只改坏了 GPT 或想放弃 iOS → 点「恢复安卓（原厂 GPT）」，会写回原厂分区表")
+	a.log.Note("· Android 还能进但槽位不对 → 点「一键回安卓（切 a 槽）」")
+	a.log.Note("· 想重新来一遍             → 确认 fastboot 可用后重跑「完整部署 iOS」")
+
+	a.log.Emit("", ColorDefault)
+	a.log.Note("失败阶段：" + stage)
+	a.log.Note("要报问题的话，点「导出诊断包」，把 zip 里的 logs 贴出来（记得先删掉 Wi-Fi MAC 和序列号）。")
+	a.log.Emit("", ColorDefault)
+}

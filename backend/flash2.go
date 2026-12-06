@@ -14,6 +14,15 @@ var reDmgLine = regexp.MustCompile(`(?m)^(\w+\.dmg)\s+([0-9a-f]{64})\s*$`)
 
 // stepFlashLoader 等价 Step-FlashLoader
 func (a *App) stepFlashLoader() error {
+	// 只有独立调用（快速通道）时才自己开一轮进度；
+	// 在「完整部署」里被调用时，15 阶段的进度由 startInstall 管着，别覆盖。
+	a.progressMu.Lock()
+	inInstall := a.progressTotal > 1
+	a.progressMu.Unlock()
+	if !inInstall {
+		a.startProgress(4)
+	}
+	a.progressTick("检查镜像", "")
 	img := filepath.Join(a.cfg.RelDir, "out", "boot-ios.img")
 	if _, err := os.Stat(img); err != nil { return fmt.Errorf("找不到 %s", img) }
 	slot := a.invokeAdb("getprop ro.boot.slot_suffix", false, false)
@@ -34,6 +43,7 @@ func (a *App) stepFlashLoader() error {
 			a.log.Note(fmt.Sprintf("%s 容量 %.1f MiB，镜像 %.1f MiB", target, float64(capacity)/(1<<20), float64(imgInfo.Size())/(1<<20)))
 		}
 	}
+	a.progressTick("重启到 bootloader", "")
 	r := a.runCommand("adb", a.adbArgs("reboot", "bootloader")...)
 	if regexpErr.MatchString(r.Combined) {
 		return fmt.Errorf("adb reboot bootloader 没成功：%s", strings.TrimSpace(r.Combined))
@@ -41,6 +51,7 @@ func (a *App) stepFlashLoader() error {
 	if !a.waitForFastboot(120) {
 		return fmt.Errorf("进不去 bootloader（等了 120 秒）。USB 2.0 口可能要更久，换根线或换口再试。")
 	}
+	a.progressTick("刷入 loader", "")
 	o := a.runCommand("fastboot", a.fastbootArgs("flash", target, img)...)
 	combined := o.Combined
 	if !strings.Contains(combined, "OKAY") && !strings.Contains(combined, "Finished") {

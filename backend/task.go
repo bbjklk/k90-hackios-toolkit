@@ -44,11 +44,14 @@ func (a *App) runTask(label string, clearLog bool, fn func(ctx context.Context) 
 			a.log.Err(fmt.Sprintf("「%s」失败：%s", label, fmtErr(err)))
 			_, _ = a.newErrorBundle(label, err)
 			a.emitProgress(label, 100, 100, "失败")
+			emit(a.ctx, "device-refresh", nil)
 			a.log.TaskDone(label, false)
 			return
 		}
 		a.log.Ok(label + " 跑完了")
 		a.emitProgress(label, 100, 100, "")
+		// 写操作刚改过槽位/分区，让前端立刻刷新状态卡，不用等下一次 3 秒轮询
+		emit(a.ctx, "device-refresh", nil)
 		a.log.TaskDone(label, true)
 	}()
 }
