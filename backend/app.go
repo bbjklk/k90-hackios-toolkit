@@ -131,7 +131,7 @@ func (a *App) OnStartup(ctx context.Context) {
 	}()
 	// 启动横幅
 	a.log.Emit("  REDMI K90 · HACKIOS DUAL-BOOT TOOLKIT  ("+a.cfg.ToolVerFull()+")", ColorCyan)
-	a.log.Emit("  Go + Wails 重写版 · 工作目录："+a.cfg.WorkDir, ColorDarkGray)
+	a.log.Emit("  Go + Wails 桌面版 · 工作目录："+a.cfg.WorkDir, ColorDarkGray)
 	for _, line := range WhatNew {
 		a.log.Emit("    · "+line, ColorDarkGray)
 	}

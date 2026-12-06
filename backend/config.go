@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// 工具版本信息（对应 hackios.ps1 的 $ToolVer / $ToolVerFull / $WhatNew）
+// 工具版本信息
 const (
 	ToolVer = "5.1"
 )
@@ -24,14 +24,14 @@ var WhatNew = []string{
 	"启动时查询上游最新版本，有新版自动跟随（查不到就用内置记录）。",
 	"修：合成本身只跑了个空命令，参数从未传给 assemble.py。",
 	"新增「一键部署环境」：缺 Python / 7-Zip / adb / fastboot 会问一句即自动 winget 补齐。",
-	"移植回 PS1 的固件比对全流程：读 manifest、逐项比对、对比基线、保存/导出哈希。",
-	"移植回 PS1 的安全语义：二进制走 exec-out 不做换行改写。",
-	"移植回 PS1 的验屏闸门：只 boot loader-shell.img，必须输入 SAW MENU。",
-	"移植回 PS1 的备份清单：默认 18 个关键分区，Full 模式枚举全部 ≤2 GiB 分区。",
-	"移植回 PS1 的多设备保护：多台时只认 annibale，所有 adb/fastboot 带 -s。",
+	"固件比对完整流程：读 manifest、逐项比对、对比基线、保存/导出哈希。",
+	"二进制分区读取走 exec-out，不做换行改写，回读校验才准。",
+	"验屏闸门：只 boot loader-shell.img，必须输入 SAW MENU 才继续。",
+	"备份清单：默认 18 个关键分区，Full 模式枚举全部 ≤2 GiB 分区。",
+	"多设备保护：多台时只认 annibale，所有 adb/fastboot 自动带 -s。",
 	"中止按钮现在真杀子进程；轮询改轻量，任务跑时不碰设备。",
 	"错误包补回控制台记录 / dmesg / logcat / tombstones。",
-	"Go + Wails 单文件 exe，无 VBS / 无 PowerShell 前端。",
+	"Go + Wails 单文件 exe，双击即用，不需要装任何运行时。",
 }
 
 // 三个 dmg 的 SHA-256（对应 $DmgSha）
