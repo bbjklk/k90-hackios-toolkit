@@ -26,7 +26,8 @@ func (a *App) stepFlashLoader() error {
 	// 刷之前先确认目标 boot 分区放得下（镜像正好 96 MiB，与分区同大）
 	if imgInfo, e := os.Stat(img); e == nil {
 		capStr := a.invokeAdb(fmt.Sprintf("blockdev --getsize64 /dev/block/by-name/%s", target), true, true)
-		if capacity, e2 := strconv.ParseInt(strings.TrimSpace(capStr), 10, 64); e2 == nil && capacity > 0 && imgInfo.Size() > capacity {
+		capacity, capErr := strconv.ParseInt(strings.TrimSpace(capStr), 10, 64)
+		if capErr == nil && capacity > 0 && imgInfo.Size() > capacity {
 			return fmt.Errorf("%s 容量 %d 字节，镜像 %d 字节，放不下。换一台机器或手动校验。", target, capacity, imgInfo.Size())
 		}
 		if capacity > 0 {
