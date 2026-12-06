@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -148,6 +149,9 @@ func (a *App) OnStartup(ctx context.Context) {
 	}
 	if a.cfg.BackupFull {
 		a.log.Emit("  [BackupFull] 已开启：备份将枚举所有 ≤2 GiB 的具名分区（约 138 个）。", ColorYellow)
+	}
+	if a.cfg.VarGiBOverride > 0 {
+		a.log.Emit(fmt.Sprintf("  [VarGiB] 数据盘固定为 %d GiB（跳过部署时的询问）。", a.cfg.VarGiBOverride), ColorYellow)
 	}
 	// 启动时轻量探一下环境（不装东西、不起 adb server），缺了直接提示
 	if hint := a.quickEnvHint(); hint != "" {

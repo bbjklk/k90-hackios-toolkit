@@ -82,12 +82,18 @@ func (g *GateManager) ask(prompt string, timeout time.Duration) (string, bool) {
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+	// ctx 可能是 nil（OnStartup 之前就被调用），nil 接口调 Done() 会 panic，
+	// 所以先取成一个可能为 nil 的 channel，nil channel 在 select 里永远阻塞。
+	var done <-chan struct{}
+	if ctx != nil {
+		done = ctx.Done()
+	}
 	select {
 	case v := <-ch:
 		return v, true
 	case <-timer.C:
 		return "", false
-	case <-ctx.Done():
+	case <-done:
 		return "", false
 	}
 }

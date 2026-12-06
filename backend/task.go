@@ -16,7 +16,11 @@ func (a *App) runTask(label string, clearLog bool, fn func(ctx context.Context) 
 	}
 	a.busy = true
 	a.aborted = false
-	ctx, cancel := context.WithCancel(a.ctx)
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
 	a.busyMu.Unlock()
 
