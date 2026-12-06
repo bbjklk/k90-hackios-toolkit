@@ -13,7 +13,7 @@ import (
 
 // 工具版本信息
 const (
-	ToolVer = "5.1"
+	ToolVer = "2.1"
 )
 
 var WhatNew = []string{
@@ -181,7 +181,7 @@ func NewConfig(workDir string) (*Config, error) {
 	return c, nil
 }
 
-// ToolVerFull 返回 v5.0+xxxxxxxx
+// ToolVerFull 返回 v2.1+xxxxxxxx（与 GitHub Release 的 tag 对齐）
 func (c *Config) ToolVerFull() string {
 	return "v" + ToolVer + "+" + c.ToolBuild
 }
