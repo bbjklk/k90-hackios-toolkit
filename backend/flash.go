@@ -1,0 +1,239 @@
+package backend
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// ============================================================================
+//  刷写模块 —— 真机安全核心，语义等价移植自 hackios.ps1
+//  保留：三道确认闸门、写后回读 SHA-256 校验、所有拒绝条件。
+// ============================================================================
+
+// Plan 对应 Step-Plan 返回的分区规划对象
+type Plan struct {
+	UserdataFirst int64
+	UserdataLast  int64
+	DarwinFirst   int64
+	DarwinLast    int64
+	VarFirst      int64
+	VarLast       int64
+	F2fsBlocks    int64
+	TailSkip      int64
+	TailSeek      int64
+	TailCount     int64
+}
+
+var (
+	reUserdataLBA = regexp.MustCompile(`userdata:\s+LBA (\d+)\.\.(\d+)`)
+	reDarwinLBA   = regexp.MustCompile(`darwin \(root\): LBA (\d+)\.\.(\d+)`)
+	reVarLBA      = regexp.MustCompile(`darwin_var \(var\):\s+LBA (\d+)\.\.(\d+)`)
+	reF2fsTarget  = regexp.MustCompile(`f2fs resize target: (\d+) blocks`)
+	reTail        = regexp.MustCompile(`skip=(\d+) seek=(\d+) count=(\d+)`)
+	reF2fsMount   = regexp.MustCompile(`\bf2fs\b`)
+	reDmNode      = regexp.MustCompile(`/dev/block/(dm-\d+)`)
+)
+
+// stepPlan 等价 Step-Plan
+func (a *App) stepPlan() (*Plan, error) {
+	tool := filepath.Join(a.cfg.RelDir, "hackios-xnu-kernel", "tools", "userdata-dual-carve.py")
+	carve := a.getCarveLayout()
+	a.cfg.Carve = carve
+	a.log.Note(fmt.Sprintf("布局：darwin %d GiB + darwin_var %d GiB%s", carve.RootGiB, carve.VarGiB,
+		map[bool]string{true: " + darwin_nvram", false: ""}[carve.HasNvram]))
+	if _, err := os.Stat(tool); err != nil {
+		return nil, fmt.Errorf("缺 carve 工具：%s", tool)
+	}
+	// 确认 /data 是 F2FS
+	mount := a.invokeAdb(`grep " /data " /proc/mounts`, true, true)
+	if !reF2fsMount.MatchString(mount) {
+		return nil, fmt.Errorf("/data 不是 F2FS（当前：%s）。在线缩容只支持 F2FS，换回官方澎湃 OS 再试。", strings.TrimSpace(mount))
+	}
+	// 超级块必须从 dm 设备读，从 by-name/userdata 读到的不是 f2fs
+	meta := filepath.Join(a.cfg.CarveDir, "userdata-meta-before.bin")
+	dmNode := ""
+	if m := reDmNode.FindStringSubmatch(mount); len(m) > 1 {
+		dmNode = m[1]
+	}
+	if dmNode == "" {
+		// 以前兜底成 dm-58：猜错就是读错设备，宁可停下让人看
+		return nil, fmt.Errorf("没能从 /proc/mounts 里认出 /data 的 dm 节点（读到：%s）。先别动手，把这段输出发给作者。", strings.TrimSpace(mount))
+	}
+	a.log.Note("检测到 /data 位于 " + dmNode)
+	if err := a.invokeAdbBin(fmt.Sprintf("dd if=/dev/block/%s bs=4096 count=1 2>/dev/null", dmNode), meta); err != nil {
+		return nil, fmt.Errorf("读 /data 超级块失败：%s", fmtErr(err))
+	}
+	seg := a.invokeAdb("cat /proc/fs/f2fs/"+dmNode+"/segment_info", true, false)
+	_ = os.WriteFile(filepath.Join(a.cfg.CarveDir, "segment_info-before.txt"), []byte(seg), 0644)
+
+	py := a.findPython()
+	if py == "" { return nil, fmt.Errorf("找不到 Python，无法运行分区规划工具") }
+	cmd := hideWindow(exec.Command(py, tool, a.cfg.CarveDir, "--root-gib", strconv.Itoa(carve.RootGiB), "--var-gib", strconv.Itoa(carve.VarGiB)))
+	outBytes, err := cmd.CombinedOutput()
+	text := string(outBytes)
+	for _, l := range strings.Split(text, "\n") { a.log.Note(l) }
+	if err != nil {
+		a.log.Warn("carve 工具退出码非 0，继续检查输出关键字")
+	}
+	if strings.Contains(text, "does not contain valid 4K f2fs superblock") {
+		return nil, fmt.Errorf("超级块无效（是不是从 by-name 读了？必须从 dm 节点读）")
+	}
+	if strings.Contains(text, "segments past new boundary contain valid blocks") {
+		return nil, fmt.Errorf("尾部 segment 有有效数据，缩容会丢数据，拒绝继续")
+	}
+	if !strings.Contains(text, "all tail segments are empty and safe to shrink") {
+		return nil, fmt.Errorf("未通过 segment 安全校验，拒绝继续")
+	}
+	a.log.Ok("segment 校验通过：被切走的区域没有有效块")
+
+	p := &Plan{}
+	if m := reUserdataLBA.FindStringSubmatch(text); len(m) > 2 { p.UserdataFirst, _ = strconv.ParseInt(m[1], 10, 64); p.UserdataLast, _ = strconv.ParseInt(m[2], 10, 64) }
+	if m := reDarwinLBA.FindStringSubmatch(text); len(m) > 2 { p.DarwinFirst, _ = strconv.ParseInt(m[1], 10, 64); p.DarwinLast, _ = strconv.ParseInt(m[2], 10, 64) }
+	if m := reVarLBA.FindStringSubmatch(text); len(m) > 2 { p.VarFirst, _ = strconv.ParseInt(m[1], 10, 64); p.VarLast, _ = strconv.ParseInt(m[2], 10, 64) }
+	if m := reF2fsTarget.FindStringSubmatch(text); len(m) > 1 { p.F2fsBlocks, _ = strconv.ParseInt(m[1], 10, 64) }
+	if m := reTail.FindStringSubmatch(text); len(m) > 3 {
+		p.TailSkip, _ = strconv.ParseInt(m[1], 10, 64)
+		p.TailSeek, _ = strconv.ParseInt(m[2], 10, 64)
+		p.TailCount, _ = strconv.ParseInt(m[3], 10, 64)
+	}
+	if p.DarwinFirst == 0 {
+		return nil, fmt.Errorf("没能解析出 LBA，请人工核对工具输出")
+	}
+	for name, v := range map[string]int64{"F2fsBlocks": p.F2fsBlocks, "TailSkip": p.TailSkip, "TailSeek": p.TailSeek, "TailCount": p.TailCount} {
+		if v <= 0 { return nil, fmt.Errorf("工具输出里没有解析到 %s，拒绝继续。请把上面的输出发给作者。", name) }
+	}
+
+	// 交叉校验：期望的 darwin 起始 LBA 由探测到的布局推出来，不是写死的常量。
+	// 不一致只警告不中止（跟 PS1 一样），提醒用户「勿抄任何数字」。
+	if total := K90Baseline.TotalBlocks; total > 0 {
+		carveBlocks := int64(carve.RootGiB+carve.VarGiB) * (1 << 30) / 4096
+		expectFirst := total - carveBlocks
+		if expectFirst > 0 && p.DarwinFirst != expectFirst {
+			a.log.Warn(fmt.Sprintf("darwin 起始 LBA 为 %d，按 %d+%d GiB 布局算是 %d——按本机 GPT 重算，勿抄任何数字",
+				p.DarwinFirst, carve.RootGiB, carve.VarGiB, expectFirst))
+		}
+	}
+
+	a.log.Emit("", ColorDefault)
+	a.log.Emit("     +--------------+----------------------+------------+", ColorWhite)
+	a.log.Emit("     | 分区         | LBA 范围             | 大小       |", ColorWhite)
+	a.log.Emit("     +--------------+----------------------+------------+", ColorWhite)
+	row := func(name string, first, last int64) {
+		gib := float64(last-first+1) * 4096 / (1 << 30)
+		a.log.Emit(fmt.Sprintf("     | %-12s | %8d - %7d | %7.1f GiB|", name, first, last, gib), ColorWhite)
+	}
+	row("userdata", p.UserdataFirst, p.UserdataLast)
+	row("darwin", p.DarwinFirst, p.DarwinLast)
+	row("darwin_var", p.VarFirst, p.VarLast)
+	a.log.Emit("     +--------------+----------------------+------------+", ColorWhite)
+	return p, nil
+}
+
+// stepCarve 等价 Step-Carve（三道确认闸门 + f2fs 缩容 + GPT 写入）
+func (a *App) stepCarve(p *Plan) error {
+	// 前置校验：少任何一个字段都不能开始
+	if p.DarwinFirst <= 0 || p.F2fsBlocks <= 0 || p.TailSkip <= 0 || p.TailSeek <= 0 || p.TailCount <= 0 {
+		return fmt.Errorf("分区规划的字段不完整，未做任何修改。请重新运行分区规划。")
+	}
+	a.log.Big("D A N G E R", "下一步会缩小 Android 的 /data", "并改写 GPT 分区表", "")
+	// 缩容量按本次实际计划算，不写死：v0.2.6 是 16 GiB 系统盘 + 104 GiB 数据盘 + 32 MiB nvram
+	carveGiB := float64((p.DarwinLast-p.DarwinFirst+1)+(p.VarLast-p.VarFirst+1)) * 4096 / (1 << 30)
+	a.log.Warn(fmt.Sprintf("开始后不能重启、不能断线。缩小的是尾部约 %.0f GiB，工具已确认该区域无有效块。", carveGiB))
+	a.log.Note("个人数据不会被动，但请自行确认已备份。")
+
+	// 闸门 1：风险确认
+	if !a.assertToken("这是最后一道确认。", "YES I KNOW THE RISK") { return errAborted }
+	// 闸门 2：数字确认
+	if !a.assertNumber("请输入 darwin 起始 LBA 以确认你看过上面的表：", p.DarwinFirst) { return errAborted }
+	// 闸门 3：GO
+	a.log.Emit("", ColorDefault)
+	ans, ok := a.askText("输入 GO 开始（其他任意键放弃）")
+	if !ok || trimToken(ans) != "GO" {
+		a.log.Err("已放弃，未做任何修改。")
+		return errAborted
+	}
+
+	// f2fs 缩容
+	tool := filepath.Join(a.cfg.RelDir, "android", "f2fs-resize")
+	if _, e := os.Stat(tool); e != nil { return fmt.Errorf("找不到 %s", tool) }
+	// 推上去必须确认到位：推失败还往下走，执行的是手机上的残留旧文件
+	if err := a.pushFile(tool, "/data/local/tmp/f2fs-resize"); err != nil { return err }
+	a.invokeAdb("chmod 755 /data/local/tmp/f2fs-resize", true, false)
+	r := a.invokeAdb(fmt.Sprintf("/data/local/tmp/f2fs-resize /data %d", p.F2fsBlocks), true, true)
+	a.log.Note(r)
+	if !strings.Contains(r, "done") { return fmt.Errorf("f2fs 缩容失败：%s", r) }
+	a.log.Ok("f2fs 缩容完成")
+
+	// 写 GPT
+	head := filepath.Join(a.cfg.CarveDir, "gpt-head.new")
+	tail := filepath.Join(a.cfg.CarveDir, "gpt-tail.new")
+	if _, e := os.Stat(head); e != nil { return fmt.Errorf("找不到 gpt-head.new，先跑分区规划") }
+	if _, e := os.Stat(tail); e != nil { return fmt.Errorf("找不到 gpt-tail.new，先跑分区规划") }
+	if err := a.pushFile(head, "/data/local/tmp/gpt-head.new"); err != nil { return err }
+	if err := a.pushFile(tail, "/data/local/tmp/gpt-tail.new"); err != nil { return err }
+	cmds := []string{
+		"dd if=/data/local/tmp/gpt-head.new of=/dev/block/sda bs=4096 skip=2 seek=2 count=2 conv=notrunc,fsync",
+		"dd if=/data/local/tmp/gpt-head.new of=/dev/block/sda bs=4096 skip=1 seek=1 count=1 conv=notrunc,fsync",
+		fmt.Sprintf("dd if=/data/local/tmp/gpt-tail.new of=/dev/block/sda bs=4096 skip=%d seek=%d count=%d conv=notrunc,fsync", p.TailSkip, p.TailSeek, p.TailCount),
+	}
+	for _, c := range cmds {
+		o := a.invokeAdb(c, true, true)
+		if regexpErr.MatchString(o) { return fmt.Errorf("GPT 写入失败：%s", o) }
+		short := c; if len(short) > 60 { short = short[:60] }
+		a.log.Ok(short + "…")
+	}
+	a.log.Ok("GPT 已写入")
+	return nil
+}
+
+var (
+	errAborted = fmt.Errorf("用户中止")
+	regexpErr  = regexp.MustCompile(`error|cannot|No space`)
+)
+
+// stepWriteImages 等价 Step-WriteImages（写入 + 写后回读 SHA-256 校验）
+func (a *App) stepWriteImages(p *Plan) error {
+	// 写之前先确认手机放得下（最大单个 dmg 约 9.8 GB）。
+	// /data 不够会在写到一半失败、留下不完整分区，比提前拒绝危险得多。
+	if err := a.checkPhoneFreeSpace(12); err != nil {
+		return err
+	}
+	type img struct { f string; seek int64 }
+	imgs := []img{
+		{"os.dmg", p.DarwinFirst},
+		{"systemos.dmg", p.DarwinFirst + 2382336},
+		{"appos.dmg", p.DarwinFirst + 3666944},
+	}
+	for _, m := range imgs {
+		src := filepath.Join(a.cfg.RelDir, "ipsw", m.f)
+		info, err := os.Stat(src)
+		if err != nil { return fmt.Errorf("缺文件：%s", src) }
+		// 回读校验按块算哈希：文件大小必须是 4096 的整数倍，
+		// 否则 dd 写出的是不完整块，回读哈希必然对不上（误报「写坏了」）
+		if info.Size()%4096 != 0 {
+			return fmt.Errorf("%s 大小 %d 不是 4096 的整数倍（余 %d 字节）。这个 dmg 不完整或来源不对，拒绝写入，先查清再继续。", m.f, info.Size(), info.Size()%4096)
+		}
+		a.log.Note(fmt.Sprintf("%s -> LBA %d", m.f, m.seek))
+		if err := a.pushFile(src, "/data/local/tmp/"+m.f); err != nil { return err }
+		c := fmt.Sprintf("dd if=/data/local/tmp/%s of=/dev/block/sda bs=4096 seek=%d conv=notrunc,fsync && rm -f /data/local/tmp/%s", m.f, m.seek, m.f)
+		o := a.invokeAdb(c, true, true)
+		if strings.Contains(o, "error") || strings.Contains(o, "cannot") { return fmt.Errorf("写入 %s 失败：%s", m.f, o) }
+		// 写后回读校验：哈希在手机上算，只有 64 字节回传
+		blocks := info.Size() / 4096
+		expect, err := sha256Lower(src)
+		if err != nil { return err }
+		dev := a.invokeAdb(fmt.Sprintf("dd if=/dev/block/sda bs=4096 skip=%d count=%d 2>/dev/null | sha256sum", m.seek, blocks), true, true)
+		fields := strings.Fields(dev)
+		got := ""
+		if len(fields) > 0 { got = strings.ToLower(fields[0]) }
+		if got != expect { return fmt.Errorf("%s 回读校验失败：device=%s host=%s", m.f, got, expect) }
+		short := got; if len(short) > 16 { short = short[:16] }
+		a.log.Ok(fmt.Sprintf("%s 已写入并校验（%d 块，%s）", m.f, blocks, short))
+	}
+	return nil
+}

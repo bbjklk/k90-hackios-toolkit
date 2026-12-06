@@ -1,0 +1,38 @@
+# 构建产物
+*.exe
+/K90Toolkit.exe
+
+# 运行时会生成的目录 —— 含设备数据，绝不能提交
+/backup/
+/carve/
+/error_logs/
+/logs/
+/out/
+/ipsw/
+/fw/
+
+# 上游 release 解包目录（体积大，且由工具自动下载）
+/hackios-k90-v*/
+
+# 镜像、固件、备份 —— 任何分区 dump 都不进仓库
+*.img
+*.bin
+*.dmg
+*.aea
+*.tar.gz
+*.zip
+!go.sum
+
+# Go
+*.test
+*.out
+/vendor/
+
+# 编辑器与系统
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini

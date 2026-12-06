@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K90 HackiOS Toolkit</title>
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    // 首帧前按上次选择恢复外观；没有记录时默认浅色（html 上已写死 data-theme="light"）。
+    try {
+      var t = localStorage.getItem('k90-theme');
+      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <!-- 图标 sprite（内联 SVG，无外部依赖） -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></symbol>
+    <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7H21"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="m6 12 6 6 6-6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+  </svg>
+
+  <div class="app">
+    <!-- 标题栏：红绿灯 + 居中标题 + 工具按钮（整条可拖拽窗口） -->
+    <header class="titlebar" id="titlebar">
+      <div class="lights" id="lights">
+        <button class="light close" id="win-close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 12 12"><path d="M3.4 3.4l5.2 5.2M8.6 3.4 3.4 8.6"/></svg>
+        </button>
+        <button class="light min" id="win-min" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 12 12"><path d="M2.6 6h6.8"/></svg>
+        </button>
+        <button class="light max" id="win-max" title="最大化 / 还原" aria-label="最大化">
+          <svg viewBox="0 0 12 12"><path d="M2.6 2.6h4.2v4.2z" stroke="none"/><path d="M9.4 9.4H5.2V5.2z" stroke="none"/></svg>
+        </button>
+      </div>
+
+      <!-- 外观切换：浅色 / 深色 -->
+      <div class="theme-switch" id="theme-switch" role="group" aria-label="外观">
+        <button class="ts-btn on" id="theme-light" data-theme="light" title="浅色外观" aria-label="浅色外观">
+          <svg class="ico"><use href="#i-sun"/></svg>
+        </button>
+        <button class="ts-btn" id="theme-dark" data-theme="dark" title="深色外观" aria-label="深色外观">
+          <svg class="ico"><use href="#i-moon"/></svg>
+        </button>
+      </div>
+
+      <div class="tb-title">
+        <span class="app-glyph"><svg class="ico"><use href="#i-zap"/></svg></span>
+        <span>K90 HackiOS Toolkit</span>
+        <span class="badge">Go</span>
+      </div>
+
+      <div class="tb-right">
+        <span class="workdir" id="workdir"></span>
+        <button class="tb-btn" id="btn-refresh" title="刷新设备状态" aria-label="刷新设备状态">
+          <svg class="ico"><use href="#i-refresh"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="body">
+      <!-- 侧边栏：全部操作（data-action = 后端方法名） -->
+      <aside class="side" id="side">
+        <div class="side-scroll">
+          <section>
+            <div class="section-title">刷机与恢复</div>
+            <button class="btn primary" data-action="RunInstall">
+              <svg class="ico"><use href="#i-install"/></svg><span class="label">完整部署 iOS</span>
+            </button>
+            <button class="btn accent" data-action="RunFastFlash">
+              <svg class="ico"><use href="#i-zap"/></svg><span class="label">重刷 boot（快速通道）</span>
+            </button>
+            <button class="btn accent" data-action="RunBackToAndroid">
+              <svg class="ico"><use href="#i-phone"/></svg><span class="label">一键回安卓（切 a 槽）</span>
+            </button>
+            <button class="btn danger" data-action="RunRestore">
+              <svg class="ico"><use href="#i-restore"/></svg><span class="label">恢复安卓（原厂 GPT）</span>
+            </button>
+          </section>
+
+          <section>
+            <div class="section-title">环境与只读诊断</div>
+            <button class="btn primary" data-action="RunEnvFix">
+              <svg class="ico"><use href="#i-wrench"/></svg><span class="label">一键部署环境（自动补齐）</span>
+            </button>
+            <button class="btn" data-action="RunTriage">
+              <svg class="ico"><use href="#i-search"/></svg><span class="label">状态分诊（卡住先点这个）</span>
+            </button>
+            <button class="btn" data-action="RunEnvCheck">
+              <svg class="ico"><use href="#i-list"/></svg><span class="label">环境检查</span>
+            </button>
+            <button class="btn" data-action="RunMigrate">
+              <svg class="ico"><use href="#i-db"/></svg><span class="label">升级数据盘检查</span>
+            </button>
+            <button class="btn" data-action="RunHealth">
+              <svg class="ico"><use href="#i-activity"/></svg><span class="label">设备体检</span>
+            </button>
+            <button class="btn" data-action="RunFirmware">
+              <svg class="ico"><use href="#i-files"/></svg><span class="label">固件比对</span>
+            </button>
+            <button class="btn" data-action="RunFirmwareExport">
+              <svg class="ico"><use href="#i-export"/></svg><span class="label">固件比对并导出</span>
+            </button>
+            <button class="btn" data-action="RunFirmwareBaseline">
+              <svg class="ico"><use href="#i-save"/></svg><span class="label">保存固件基线</span>
+            </button>
+            <button class="btn" data-action="RunDiag">
+              <svg class="ico"><use href="#i-box"/></svg><span class="label">导出诊断包</span>
+            </button>
+            <button class="btn" data-action="RunClearPreview">
+              <svg class="ico"><use href="#i-eye"/></svg><span class="label">清理预览</span>
+            </button>
+          </section>
+
+          <section>
+            <div class="section-title">清理（会删文件）</div>
+            <button class="btn danger" data-action="RunClear">
+              <svg class="ico"><use href="#i-trash"/></svg><span class="label">清理缓存与残留</span>
+            </button>
+          </section>
+
+          <section>
+            <div class="section-title">说明与入口</div>
+            <button class="btn" data-action="RunBootInfo">
+              <svg class="ico"><use href="#i-book"/></svg><span class="label">开机 / 切换说明</span>
+            </button>
+            <button class="btn" data-action="RunDisclaimer">
+              <svg class="ico"><use href="#i-info"/></svg><span class="label">免责声明与开源致谢</span>
+            </button>
+            <button class="btn" data-action="openWorkDir">
+              <svg class="ico"><use href="#i-folder"/></svg><span class="label">打开工作目录</span>
+            </button>
+            <button class="btn" data-action="openRepo">
+              <svg class="ico"><use href="#i-link"/></svg><span class="label">上游仓库与作者</span>
+            </button>
+          </section>
+        </div>
+
+        <div class="side-foot">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">就绪</span>
+          <span class="build" id="build"></span>
+        </div>
+      </aside>
+
+      <!-- 内容区：日志 + 进度 + 确认闸门 + 设备状态 -->
+      <main class="main">
+        <div class="main-head">
+          <div class="main-title">
+            <svg class="ico"><use href="#i-terminal"/></svg>
+            <span>执行日志</span>
+            <span class="sub" id="version">REDMI K90 · annibale</span>
+          </div>
+          <div class="main-actions">
+            <button class="chip-btn" id="btn-follow" title="日志已暂停跟随，点击回到最新">
+              <svg class="ico"><use href="#i-down"/></svg>回到最新
+            </button>
+            <button class="chip-btn always" id="btn-clear" title="清空日志">
+              <svg class="ico"><use href="#i-trash"/></svg>清空
+            </button>
+          </div>
+        </div>
+
+        <div class="log" id="log"></div>
+
+        <!-- 进度条 -->
+        <div class="progress-wrap" id="progress-wrap">
+          <div class="progress-label"><span id="progress-label"></span><span id="progress-detail"></span></div>
+          <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+        </div>
+
+        <!-- 确认输入框（默认隐藏） -->
+        <div class="ask-bar" id="ask-bar">
+          <span class="ask-icon"><svg class="ico"><use href="#i-keyboard"/></svg></span>
+          <div class="ask-prompt" id="ask-prompt"></div>
+          <input type="text" id="ask-input" autocomplete="off" spellcheck="false" />
+          <button class="ask-submit" id="ask-submit">回车确认</button>
+          <button class="ask-abort" id="ask-abort">中止</button>
+        </div>
+
+        <!-- 设备状态卡片 -->
+        <div class="devbar" id="devbar">
+          <div class="dev-item"><label>连接</label><span id="dev-state">离线</span></div>
+          <div class="dev-item"><label>型号</label><span id="dev-model">-</span></div>
+          <div class="dev-item"><label>系统</label><span id="dev-os">-</span></div>
+          <div class="dev-item"><label>槽位</label><span id="dev-slot">-</span></div>
+          <div class="dev-item"><label>Root</label><span id="dev-root">-</span></div>
+          <div class="dev-item"><label>引导</label><span id="dev-vb">-</span></div>
+          <div class="dev-item"><label>电量</label><span id="dev-batt">-</span></div>
+        </div>
+        <div class="devfoot" id="devfoot">连接状态每 3 秒自动刷新</div>
+      </main>
+    </div>
+  </div>
+  <script src="wailsbridge.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
