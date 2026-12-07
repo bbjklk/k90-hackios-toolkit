@@ -76,8 +76,12 @@ func (a *App) stepEnvironment(install bool) error {
 			a.repairWithWinget(m[1], 600)
 			continue
 		}
-		if k == "cryptography" {
-			a.installCryptography()
+		switch k {
+		case "cryptography":
+			a.installPipPackage("cryptography")
+		case "LZFSE":
+			// aea.py 靠这个包解 IPSW；系统里的 lzfse.dll 实测会解错
+			a.installPipPackage("lzfse")
 		}
 	}
 
@@ -173,14 +177,15 @@ func (a *App) repairWithWinget(id string, timeoutSec int) {
 }
 
 // installCryptography 等价 PS1 的 pip install cryptography（阿里云镜像）
-func (a *App) installCryptography() {
+// installPipPackage 用阿里云镜像装一个 Python 包，只回显最后两行
+func (a *App) installPipPackage(pkg string) {
 	py := a.findPython()
 	if py == "" {
-		a.log.Warn("还没有可用的 Python，先装 Python 再补 cryptography。")
+		a.log.Warn("还没有可用的 Python，先装 Python 再补 " + pkg + "。")
 		return
 	}
-	a.log.Step("pip install cryptography")
-	r := a.runCommandTimeout(300*time.Second, py, "-m", "pip", "install", "cryptography",
+	a.log.Step("pip install " + pkg)
+	r := a.runCommandTimeout(300*time.Second, py, "-m", "pip", "install", pkg,
 		"-i", "https://mirrors.aliyun.com/pypi/simple/",
 		"--trusted-host", "mirrors.aliyun.com")
 	lines := strings.Split(strings.TrimSpace(r.Combined), "\n")
@@ -299,16 +304,25 @@ func (a *App) checkLzfse(py string) EnvItem {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := hideWindow(exec.CommandContext(ctx, py, "-c",
-		"import ctypes.util;print(ctypes.util.find_library('lzfse') or '')"))
-	out, err := cmd.Output()
-	if err == nil && strings.TrimSpace(string(out)) != "" {
-		return EnvItem{Ok: true, Detail: strings.TrimSpace(string(out)), Optional: true}
+	// 优先看 Python 的 lzfse 包（pip install lzfse）：
+	// aea.py 解 IPSW 要用它。系统里那个 lzfse.dll（ctypes.util 找到的）
+	// 实测有解码错误——长度对、内容错，会让 os.dmg 解密报 checksum 失败，
+	// 所以这里只认 Python 包，不认 ctypes 找到的 DLL。
+	pkgCmd := hideWindow(exec.CommandContext(ctx, py, "-c",
+		"import lzfse;print('python-lzfse-ok')"))
+	if out, err := pkgCmd.Output(); err == nil && strings.Contains(string(out), "python-lzfse-ok") {
+		return EnvItem{Ok: true, Detail: "Python lzfse 包已安装", Optional: haveDmg}
 	}
 	if haveDmg {
 		return EnvItem{Ok: true, Detail: "未装，但 dmg 已就绪，用不到", Optional: true}
 	}
-	return EnvItem{Ok: false, Detail: "未装（只影响自动解密 IPSW，可跳过）", Optional: true}
+	// 没有 dmg 就必须装：解密 IPSW 没有它跑不了，不是可选项
+	return EnvItem{
+		Ok:       false,
+		Detail:   "未安装（解密 IPSW 必需）",
+		Fix:      "pip install lzfse",
+		Optional: false,
+	}
 }
 
 // requireEnvReady 只读诊断用：缺必需组件就拦住（对应 Invoke-EnvCheck -NoInstall）
