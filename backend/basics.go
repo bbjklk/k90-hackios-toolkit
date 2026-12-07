@@ -49,6 +49,8 @@ func (a *App) stepEnvironment(install bool) error {
 				a.log.Note("  " + k + "：" + it.Fix)
 			}
 		}
+		a.log.Emit("", ColorDefault)
+		a.log.Note("点「一键部署环境（自动补齐）」可以自动装上面这些。")
 		return nil
 	}
 
@@ -176,27 +178,61 @@ func (a *App) repairWithWinget(id string, timeoutSec int) {
 	}
 }
 
-// installCryptography 等价 PS1 的 pip install cryptography（阿里云镜像）
-// installPipPackage 用阿里云镜像装一个 Python 包，只回显最后两行
-func (a *App) installPipPackage(pkg string) {
+// installPipPackage 装一个 Python 包。
+//
+// 先走阿里云镜像（国内快），失败再回退官方 PyPI；失败时把 pip 的错误行打出来，
+// 否则用户只看到「还是缺」却不知道为什么。装完由调用方重查环境确认。
+func (a *App) installPipPackage(pkg string) bool {
 	py := a.findPython()
 	if py == "" {
 		a.log.Warn("还没有可用的 Python，先装 Python 再补 " + pkg + "。")
-		return
+		return false
 	}
 	a.log.Step("pip install " + pkg)
-	r := a.runCommandTimeout(300*time.Second, py, "-m", "pip", "install", pkg,
-		"-i", "https://mirrors.aliyun.com/pypi/simple/",
-		"--trusted-host", "mirrors.aliyun.com")
-	lines := strings.Split(strings.TrimSpace(r.Combined), "\n")
-	if len(lines) > 2 {
-		lines = lines[len(lines)-2:]
+	a.log.Note("使用 Python：" + py)
+
+	// lzfse 带 C 扩展，强制只用预编译 wheel：
+	// 用户机器多半没有 MSVC，走源码编译必然失败。
+	var extra []string
+	if pkg == "lzfse" {
+		extra = append(extra, "--only-binary", ":all:")
 	}
-	for _, l := range lines {
-		if strings.TrimSpace(l) != "" {
-			a.log.Note(strings.TrimSpace(l))
+
+	sources := []struct {
+		name string
+		args []string
+	}{
+		{"阿里云镜像", []string{"-i", "https://mirrors.aliyun.com/pypi/simple/", "--trusted-host", "mirrors.aliyun.com"}},
+		{"官方 PyPI", []string{"-i", "https://pypi.org/simple/"}},
+	}
+
+	for i, src := range sources {
+		args := append([]string{"-m", "pip", "install", pkg}, extra...)
+		args = append(args, src.args...)
+		r := a.runCommandTimeout(300*time.Second, py, args...)
+		if r.ExitCode == 0 {
+			a.log.Ok(pkg + " 安装完成（" + src.name + "）")
+			return true
+		}
+		next := "换官方 PyPI 再试"
+		if i == len(sources)-1 {
+			next = "两个源都失败，需要手动装"
+		}
+		a.log.Warn(fmt.Sprintf("%s装 %s 失败（exit %d），%s", src.name, pkg, r.ExitCode, next))
+		// 打最后 12 行，足够看出是网络、找不到 matching distribution、还是权限问题
+		lines := strings.Split(strings.TrimSpace(r.Combined), "\n")
+		if len(lines) > 12 {
+			lines = lines[len(lines)-12:]
+		}
+		for _, l := range lines {
+			if s := strings.TrimSpace(l); s != "" {
+				a.log.Note("  " + s)
+			}
 		}
 	}
+
+	a.log.Note("可以手动执行：" + filepath.Base(py) + " -m pip install " + pkg)
+	return false
 }
 
 // envOrder 固定显示顺序，避免 map 迭代顺序每次都不同
