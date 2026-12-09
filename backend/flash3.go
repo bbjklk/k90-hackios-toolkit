@@ -343,8 +343,10 @@ func (a *App) stepIpsw() error {
 	cmd := hideWindow(exec.Command(py, asm, "ipsw", ipswDir))
 	cmd.Dir = a.cfg.RelDir
 	cmd.Env = append(os.Environ(), "HACKIOS_ALLOW_PATCHED=1")
-	out, err := cmd.CombinedOutput()
-	for _, l := range strings.Split(string(out), "\n") {
+	// 走统一执行器：下载解密可能跑几十分钟，必须能在中止时被杀掉
+	res := a.runCmdObj(cmd)
+	out, err := res.Combined, res.Err
+	for _, l := range strings.Split(out, "\n") {
 		if strings.TrimSpace(l) != "" {
 			a.log.Note(l)
 		}
@@ -769,7 +771,8 @@ func (a *App) stepFirmware() error {
 			_ = os.MkdirAll(c.output, 0755)
 			cmd := hideWindow(exec.Command(py, script, "extract", c.input, c.output))
 			cmd.Dir = a.cfg.RelDir
-			out, err := cmd.CombinedOutput()
+			res := a.runCmdObj(cmd)
+			out, err := res.Combined, res.Err
 			if err != nil {
 				okAll = false
 				a.log.Warn(c.label + " 自检失败：" + c.errMsg)
@@ -858,8 +861,11 @@ func (a *App) stepAssemble() error {
 	cmd := hideWindow(exec.Command(py, append([]string{asm}, args...)...))
 	cmd.Dir = a.cfg.RelDir
 	cmd.Env = append(os.Environ(), "HACKIOS_ALLOW_PATCHED=1")
-	combined, err := cmd.CombinedOutput()
-	for _, l := range strings.Split(string(combined), "\n") {
+	// 走统一执行器：这一步在写 root.apfs 和 boot-ios.img，
+	// 中止必须真的停下来，否则用户以为停了、实际还在写镜像
+	res := a.runCmdObj(cmd)
+	combined, err := res.Combined, res.Err
+	for _, l := range strings.Split(combined, "\n") {
 		if strings.TrimSpace(l) != "" {
 			a.log.Note(l)
 		}

@@ -83,8 +83,10 @@ func (a *App) stepPlan() (*Plan, error) {
 	py := a.findPython()
 	if py == "" { return nil, fmt.Errorf("找不到 Python，无法运行分区规划工具") }
 	cmd := hideWindow(exec.Command(py, tool, a.cfg.CarveDir, "--root-gib", strconv.Itoa(carve.RootGiB), "--var-gib", strconv.Itoa(carve.VarGiB)))
-	outBytes, err := cmd.CombinedOutput()
-	text := string(outBytes)
+	// 走统一执行器：分区规划可能跑几分钟，必须能在中止时被杀掉
+	res := a.runCmdObj(cmd)
+	err := res.Err
+	text := res.Combined
 	for _, l := range strings.Split(text, "\n") { a.log.Note(l) }
 	if err != nil {
 		a.log.Warn("carve 工具退出码非 0，继续检查输出关键字")

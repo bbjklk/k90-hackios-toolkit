@@ -287,7 +287,9 @@ func (a *App) killProcs() {
 		if p == nil {
 			continue
 		}
-		_ = p.Kill()
+		// 杀进程树：assemble.py 会派生 aea.py 等子进程，
+		// 只 Kill 父进程会让子进程继续跑，用户以为停了实际还在动
+		killTree(p)
 	}
 }
 

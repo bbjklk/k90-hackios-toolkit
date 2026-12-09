@@ -99,8 +99,10 @@ func (a *App) stepFormatDataVolume() error {
 	a.log.Note("annfs-to-apfs.py 参数：" + strings.Join(args, " "))
 	cmd := hideWindow(exec.Command(py, args...))
 	cmd.Dir = a.cfg.RelDir
-	out, err := cmd.CombinedOutput()
-	for _, l := range strings.Split(string(out), "\n") {
+	// 走统一执行器：建数据卷要跑几分钟，必须能在中止时被杀掉
+	res := a.runCmdObj(cmd)
+	out, err := res.Combined, res.Err
+	for _, l := range strings.Split(out, "\n") {
 		if strings.TrimSpace(l) != "" {
 			a.log.Note(l)
 		}
