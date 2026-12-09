@@ -158,21 +158,41 @@ func adbDeviceGone(out string) (string, bool) {
 // 把二进制里恰好出现的 CR LF 字节对改写成单个 LF —— dmg、分区 dump、GPT 备份
 // 里出现 CR LF 的概率极高，一旦被改写，写后回读的 SHA-256 会全部对不上，
 // 用户会误以为是写坏了。这里一个字节都不碰。
+//
+// 输出直接流式写入临时文件，不再先进 bytes.Buffer：
+// Full 备份模式会 dump 最大到 2 GiB 的分区，先收进内存再落盘等于峰值占用
+// 两倍分区大小（Buffer 扩容还会反复重分配），在低配机器上会明显卡顿甚至换页。
 func (a *App) invokeAdbBin(cmd, outFile string) error {
 	// exec-out 里不能再走 adb shell 的参数拼接，root 场景用 su -c '...' 包起来
 	wrapped := "su -c '" + qText(cmd) + "'"
 	args := a.adbArgs("exec-out", wrapped)
 	cmdObj := hideWindow(exec.Command("adb", args...))
-	var stdout bytes.Buffer
+
+	tmp := outFile + ".part"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return fmt.Errorf("创建临时文件失败：%s（%s）", tmp, fmtErr(err))
+	}
+	// 无论成功失败都清掉临时文件；成功路径已在 rename 前删除
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}()
+
 	var stderr bytes.Buffer
-	cmdObj.Stdout = &stdout
+	cmdObj.Stdout = f // 流式落盘
 	cmdObj.Stderr = &stderr
+
 	if err := cmdObj.Start(); err != nil {
 		return fmt.Errorf("adb 二进制导出失败：%s（%s）", cmd, fmtErr(err))
 	}
 	a.registerProc(cmdObj.Process)
 	runErr := cmdObj.Wait()
 	a.unregisterProc(cmdObj.Process)
+
+	// 数据已经由 adb 写进文件，必须先把句柄关掉再判断/改名，
+	// Windows 不允许重命名仍被打开的文件
+	closeErr := f.Close()
 	if runErr != nil {
 		msg := cleanOutput(stderr.String())
 		if msg == "" {
@@ -180,10 +200,21 @@ func (a *App) invokeAdbBin(cmd, outFile string) error {
 		}
 		return fmt.Errorf("adb 二进制导出失败：%s（%s）", cmd, msg)
 	}
-	if stdout.Len() == 0 {
+	if closeErr != nil {
+		return fmt.Errorf("写入 %s 失败：%s", outFile, fmtErr(closeErr))
+	}
+	st, statErr := os.Stat(tmp)
+	if statErr != nil {
+		return fmt.Errorf("导出后读不到临时文件：%s", fmtErr(statErr))
+	}
+	if st.Size() == 0 {
 		return fmt.Errorf("adb 二进制导出为空：%s（设备端可能没有 root 权限）", cmd)
 	}
-	return writeFileSafe(outFile, stdout.Bytes())
+	// 原子替换，避免留下写了一半的目标文件
+	if err := os.Rename(tmp, outFile); err != nil {
+		return fmt.Errorf("保存 %s 失败：%s", outFile, fmtErr(err))
+	}
+	return nil
 }
 
 // pushFile 推送文件到设备并确认真的到位（对应 Step-Restore 里的 pushed + wc -c 校验）
