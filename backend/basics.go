@@ -338,25 +338,30 @@ func (a *App) checkLzfse(py string) EnvItem {
 		}
 		return EnvItem{Ok: false, Detail: "无 Python", Optional: true}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	// 优先看 Python 的 lzfse 包（pip install lzfse）：
-	// aea.py 解 IPSW 要用它。系统里那个 lzfse.dll（ctypes.util 找到的）
-	// 实测有解码错误——长度对、内容错，会让 os.dmg 解密报 checksum 失败，
-	// 所以这里只认 Python 包，不认 ctypes 找到的 DLL。
-	pkgCmd := hideWindow(exec.CommandContext(ctx, py, "-c",
-		"import lzfse;print('python-lzfse-ok')"))
-	if out, err := pkgCmd.Output(); err == nil && strings.Contains(string(out), "python-lzfse-ok") {
-		return EnvItem{Ok: true, Detail: "Python lzfse 包已安装", Optional: haveDmg}
+	// 优先用内置的 lzfse 扩展：随包解包，不依赖网络、pip 和系统 DLL。
+	// aea.py 的补丁会优先 import lzfse，所以这里 import 成功就够了。
+	if ok, detail := a.haveLzfseExt(); ok {
+		return EnvItem{Ok: true, Detail: detail, Optional: true}
 	}
+
+	// 内置不行时，看用户是不是自己装过 Python 包
+	if py != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		pkgCmd := hideWindow(exec.CommandContext(ctx, py, "-c", "import lzfse;print('ok')"))
+		if out, err := pkgCmd.Output(); err == nil && strings.Contains(string(out), "ok") {
+			return EnvItem{Ok: true, Detail: "Python lzfse 包已安装", Optional: true}
+		}
+	}
+
 	if haveDmg {
-		return EnvItem{Ok: true, Detail: "未装，但 dmg 已就绪，用不到", Optional: true}
+		return EnvItem{Ok: true, Detail: "不可用，但 dmg 已就绪，用不到", Optional: true}
 	}
-	// 没有 dmg 就必须装：解密 IPSW 没有它跑不了，不是可选项
+	// 没有 dmg 就必须可用：解密 IPSW 没有它跑不了，不是可选项
 	return EnvItem{
 		Ok:       false,
-		Detail:   "未安装（解密 IPSW 必需）",
-		Fix:      "pip install lzfse",
+		Detail:   "不可用（解密 IPSW 必需）",
+		Fix:      "确认 Python 是 3.9–3.15 的 64 位版本；仍失败可 pip install lzfse",
 		Optional: false,
 	}
 }

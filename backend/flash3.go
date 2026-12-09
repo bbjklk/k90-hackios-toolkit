@@ -244,6 +244,20 @@ func (a *App) stepIpsw() error {
 		return err
 	}
 
+	// 解密 IPSW 前把 LZFSE 准备好：内置扩展解包到 _pyext 并加进 PYTHONPATH，
+	// 再给 aea.py 打补丁让它优先 import——只装包不改 aea.py 是没用的，
+	// 它默认走 ctypes 找系统 DLL，而 Windows 上常见的那个版本会解出错数据。
+	if ok, detail := a.haveLzfseExt(); ok {
+		a.log.Ok("LZFSE 已就绪（" + detail + "）")
+	} else {
+		a.log.Warn("LZFSE 不可用：" + detail + "，解密大概率失败")
+	}
+	if a.ensureLzfseImport() {
+		a.log.Ok("aea.py 已改为优先使用 Python 的 lzfse 扩展")
+	} else {
+		a.log.Warn("aea.py 补丁没打上，可能仍在找系统 lzfse.dll")
+	}
+
 	// 现状判定：缺的、大小不对的
 	needFetch := false
 	var notes []string
@@ -258,6 +272,12 @@ func (a *App) stepIpsw() error {
 		if st.Size() != d.size {
 			notes = append(notes, fmt.Sprintf("%s 大小 %d，应为 %d", d.name, st.Size(), d.size))
 			needFetch = true
+			// 0 字节或明显不完整的残file会让 aea.py 误以为「已存在」直接跳过解密，
+			// 必须删掉，否则每次重跑都卡在同一个空文件上。
+			if st.Size() == 0 {
+				_ = os.Remove(p)
+				notes = append(notes, "  ↑ 是 0 字节残留，已删除")
+			}
 		}
 	}
 
@@ -430,27 +450,86 @@ func validFactoryMac(mac string) bool {
 	if v&1 == 1 { // 组播位
 		return false
 	}
+	// 本地管理位（U/L=1）说明这是随机化地址，不是出厂值。
+	// 实测：开了 MAC 随机化时 /sys/class/net/wlan0/address 会返回 3e:xx:xx:...，
+	// 而 ethtool -P 返回真正的 1c:8b:ef:...。把随机地址写进 boot 会导致
+	// iOS 用假 MAC 连网，和路由器上的绑定对不上。
+	if v&2 == 2 {
+		return false
+	}
 	return true
 }
 
-// readFactoryWifiMac 从 stock Android 的 wlan0 读永久地址（等价 assemble.py wifi-mac，
-// 但避开它在 Windows 上 os.fchmod 缺失而崩溃的问题）
+// readFactoryWifiMac 读这台手机出厂的 Wi-Fi MAC。
+//
+// 必须拿到出厂值而不是当前值：开了 MAC 随机化时 /sys/class/net/wlan0/address
+// 会是随机地址，写进 boot 后 iOS 用这个地址连 Wi-Fi，会和路由器上的记录对不上。
+//
+// 依次尝试（前一个失败才走下一个）：
+//  1. ethtool -P wlan0 —— 权威来源，但需要 root，非 root 会 Permission denied
+//  2. /sys/class/net/wlan0/address —— 不需要 root，可能被随机化
+//  3. /persist/wifi/.macaddr、/factory/wlan_mac.bin 等厂商持久化位置
+//
+// 全都拿不到就把原因说清楚，让用户用 --wifi-mac 手动给。
 func (a *App) readFactoryWifiMac() (string, error) {
-	out := a.invokeAdb("ethtool -P wlan0", false, false)
+	var tried []string
+
+	// 1) ethtool -P（要 root）
+	out := a.invokeAdb("ethtool -P wlan0", true, true)
 	const prefix = "Permanent address: "
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	for _, line := range lines {
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
 		mac := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, prefix)))
-		if !validFactoryMac(mac) {
-			return "", fmt.Errorf("地址不合法：%s", mac)
+		if validFactoryMac(mac) {
+			return mac, nil
 		}
-		return mac, nil
+		tried = append(tried, fmt.Sprintf("ethtool 返回了不合法的地址 %q", mac))
 	}
-	return "", fmt.Errorf("ethtool 没有返回 Permanent address（拿到的是「%s」）", strings.TrimSpace(out))
+	if s := strings.TrimSpace(out); s != "" {
+		tried = append(tried, "ethtool："+s)
+	} else {
+		tried = append(tried, "ethtool 无输出（可能没装 ethtool）")
+	}
+
+	// 2) sysfs（不需要 root）
+	if v := a.invokeAdb("cat /sys/class/net/wlan0/address", false, true); v != "" {
+		mac := strings.ToLower(strings.TrimSpace(v))
+		if validFactoryMac(mac) {
+			a.log.Note("ethtool 不可用，改用 /sys/class/net/wlan0/address：" + mac)
+			return mac, nil
+		}
+		// 走到这里多半是 MAC 随机化给出的本地管理地址
+		tried = append(tried, fmt.Sprintf("sysfs 返回 %s（像是随机化地址，已拒绝）", mac))
+	} else {
+		tried = append(tried, "sysfs 读不到")
+	}
+
+	// 3) 厂商持久化位置
+	for _, p := range []string{
+		"/persist/wifi/.macaddr",
+		"/persist/wifi/wlan_mac.bin",
+		"/persist/wifimac.txt",
+		"/factory/wlan_mac.txt",
+	} {
+		v := strings.TrimSpace(a.invokeAdb("cat "+p+" 2>/dev/null", true, true))
+		if v == "" {
+			continue
+		}
+		// 文本文件里取第一行的 MAC 形态
+		for _, tok := range strings.Fields(v) {
+			mac := strings.ToLower(tok)
+			if validFactoryMac(mac) {
+				a.log.Note("从 " + p + " 读到出厂 MAC")
+				return mac, nil
+			}
+		}
+		tried = append(tried, p+" 内容无法解析")
+	}
+
+	return "", fmt.Errorf("读不到出厂 Wi-Fi MAC。试过：%s", strings.Join(tried, "；"))
 }
 
 // cameraFilesFromPlist 从 release 的 local-files.plist 读出本版需要的相机文件，
@@ -628,14 +707,32 @@ func (a *App) stepFirmware() error {
 	macFile := filepath.Join(fwDir, "wifi-mac.txt")
 	if !fileNonEmpty(macFile) {
 		mac, err := a.readFactoryWifiMac()
-		if err != nil {
-			a.log.Warn("读不到出厂 Wi-Fi MAC：" + err.Error())
-			a.log.Note("v0.2.3 起合成需要它，缺了会在 build 时报 requires --wifi-mac-file")
-		} else {
-			if err := os.WriteFile(macFile, []byte(mac+"\n"), 0644); err != nil {
-				return err
+		if err == nil {
+			if e := os.WriteFile(macFile, []byte(mac+"\n"), 0644); e != nil {
+				return e
 			}
 			a.log.Ok("出厂 Wi-Fi MAC 已保存：" + mac)
+		} else {
+			// 自动读不到就让用户手动给。
+			// 这一步不能"警告后继续"——合成必定失败，而失败点在写完固件之后，
+			// 用户会白等一轮。
+			a.log.Warn("自动读取出厂 Wi-Fi MAC 失败：" + err.Error())
+			a.log.Note("可以从 Android 的 设置 → 我的设备 → 全部参数与信息 → 状态信息 查看「WLAN MAC 地址」")
+			input, ok := a.askText("请手动输入这台手机的出厂 Wi-Fi MAC（格式 aa:bb:cc:dd:ee:ff；实在找不到可输入 skip 放弃）")
+			if !ok {
+				return fmt.Errorf("没有收到 MAC 输入，已中止")
+			}
+			input = strings.ToLower(strings.TrimSpace(input))
+			if input == "skip" || input == "" {
+				return fmt.Errorf("缺少出厂 Wi-Fi MAC，合成无法继续（v0.2.3 起为必需）")
+			}
+			if !validFactoryMac(input) {
+				return fmt.Errorf("MAC 格式不对：%q。应为 6 组两位十六进制，用冒号分隔", input)
+			}
+			if e := os.WriteFile(macFile, []byte(input+"\n"), 0644); e != nil {
+				return e
+			}
+			a.log.Ok("出厂 Wi-Fi MAC 已保存：" + input)
 		}
 	} else {
 		a.log.Note("wifi-mac.txt 已存在，跳过")

@@ -206,6 +206,7 @@ def download(data, method, csize, output):`
 var patchedFiles = []string{
 	"tools/release/assemble.py",
 	"tools/ipsw/fetch.py",
+	"tools/ipsw/aea.py",
 	"hackios-xnu-kernel/xnuloader/mkstandalone.py",
 }
 
@@ -218,15 +219,10 @@ func (a *App) ensurePatchExemption() bool {
 	}
 	at := strings.ReplaceAll(string(data), "\r\n", "\n")
 
-	// 已完整就绪
-	ready := strings.Contains(at, "if rel in PATCHED")
-	for _, f := range patchedFiles {
-		if !strings.Contains(at, f) {
-			ready = false
-			break
-		}
-	}
-	if ready {
+	// 就绪判定必须只看 PATCHED 那一行。
+	// 之前用 strings.Contains(at, f) 全文搜索，而 "tools/ipsw/aea.py" 这种名字
+	// 在 assemble.py 里本来就有引用，会误命中，导致列表没更新却判定为已就绪。
+	if a.patchListComplete(at) {
 		return true
 	}
 
@@ -260,17 +256,32 @@ func (a *App) ensurePatchExemption() bool {
 			"        if rel in PATCHED and os.environ.get(\"HACKIOS_ALLOW_PATCHED\") == \"1\":\n            continue\n"+loop, 1)
 	}
 
-	ready = strings.Contains(at, "if rel in PATCHED")
-	for _, f := range patchedFiles {
-		if !strings.Contains(at, f) {
-			ready = false
-			break
-		}
-	}
-	if !ready {
+	if !a.patchListComplete(at) {
 		return false
 	}
 	return a.writeWithProbe(asm, at)
+}
+
+// patchListComplete 只看 PATCHED = (...) 这一行，判断它是否包含了所有要豁免的文件。
+//
+// 不能用全文搜索：assemble.py 里本来就有 "tools/ipsw/aea.py" 之类的路径引用，
+// 全文 Contains 会误判为「已经加过了」，从而跳过列表更新，最终仍报哈希不符。
+func (a *App) patchListComplete(src string) bool {
+	i := strings.Index(src, "PATCHED = (")
+	if i < 0 {
+		return false
+	}
+	j := strings.Index(src[i:], ")")
+	if j < 0 {
+		return false
+	}
+	line := src[i : i+j+1]
+	for _, f := range patchedFiles {
+		if !strings.Contains(line, f) {
+			return false
+		}
+	}
+	return true
 }
 
 // ensureWifiArg 把 wifi=1 注入上游 mkstandalone.py 的默认 cmdline。
@@ -415,4 +426,47 @@ func (a *App) enableWindowsSupport() bool {
 		return false
 	}
 	return true
+}
+
+// ensureLzfseImport 让 aea.py 优先用 Python 的 lzfse 扩展，而不是 ctypes 找系统 DLL。
+//
+// Windows 上常见的 lzfse.dll 解码结果是错的（长度对、内容错），会让 os.dmg
+// 解密报 cluster/segment checksum 失败。工具内置的 lzfse 扩展配合这里的
+// import 分支才能真正生效——只装包不改 aea.py 是没用的。
+func (a *App) ensureLzfseImport() bool {
+	p := a.cfg.RelDir + string(os.PathSeparator) + "tools" +
+		string(os.PathSeparator) + "ipsw" + string(os.PathSeparator) + "aea.py"
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	src := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if strings.Contains(src, "_lz.decompress") {
+		return true // 已打过
+	}
+
+	anchor := `    args = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p]`
+	if !strings.Contains(src, anchor) {
+		return false
+	}
+	patched := `    # 优先用 Python 的 lzfse 扩展（工具随包解包并加入 PYTHONPATH）。
+    # 原来的 ctypes 分支会加载系统 lzfse.dll，而 Windows 上常见的那个版本
+    # 解码结果是错的，会让 os.dmg 解密报 checksum 失败。
+    try:
+        import lzfse as _lz
+
+        def _decode_py(data, size):
+            out = _lz.decompress(data)
+            check(len(out) == size, f"LZFSE segment decoded to {len(out)} bytes, expected {size}")
+            return out
+
+        return _decode_py
+    except ImportError:
+        pass
+` + anchor
+	src = strings.Replace(src, anchor, patched, 1)
+	if !a.writeWithProbe(p, src) {
+		return false
+	}
+	return a.ensurePatchExemption()
 }
