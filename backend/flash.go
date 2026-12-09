@@ -51,6 +51,15 @@ func (a *App) stepPlan() (*Plan, error) {
 	}
 	// 确认 /data 是 F2FS
 	mount := a.invokeAdb(`grep " /data " /proc/mounts`, true, true)
+	// 先分清「adb 连不上」和「真不是 F2FS」。
+	// 不区分的话，设备掉线会报成「/data 不是 F2FS」，
+	// 用户会去换 ROM，实际只是线松了。
+	if msg, gone := adbDeviceGone(mount); gone {
+		return nil, fmt.Errorf("读取 /data 挂载信息失败：%s\n这不是文件系统问题，是设备连接断了。重新插线、确认 `adb devices` 里只有这台 K90（状态为 device）再重试。", msg)
+	}
+	if strings.TrimSpace(mount) == "" {
+		return nil, fmt.Errorf("读取 /data 挂载信息为空。手机可能没有 root，或者 adb shell 被拦了。先跑「状态分诊」确认设备状态。")
+	}
 	if !reF2fsMount.MatchString(mount) {
 		return nil, fmt.Errorf("/data 不是 F2FS（当前：%s）。在线缩容只支持 F2FS，换回官方澎湃 OS 再试。", strings.TrimSpace(mount))
 	}

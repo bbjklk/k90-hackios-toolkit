@@ -105,7 +105,51 @@ func (a *App) invokeAdb(cmd string, root bool, allowFail bool) string {
 	if !allowFail && r.Err != nil {
 		a.log.Warn(fmt.Sprintf("adb shell 失败（exit %d）：%s", r.ExitCode, cmd))
 	}
-	return cleanOutput(r.Combined)
+	out := cleanOutput(r.Combined)
+	// 设备掉线时作废缓存的序列号，下一次调用重新探测。
+	// 否则整轮任务会一直带着一个不存在的 -s，所有命令都返回
+	// "device 'xxx' not found"，而这个错误很容易被当成业务结果。
+	if msg, gone := adbDeviceGone(out); gone {
+		a.invalidateSerial()
+		a.log.Warn("adb 报告设备已断开：" + msg + "（已重置设备选择，下一步会重新探测）")
+	}
+	return out
+}
+
+// adbDeviceGone 判断 adb 输出是不是「设备不在了」这类连接错误。
+//
+// 把这些和业务输出分开很重要：例如读 /data 挂载信息时如果 adb 失败，
+// 返回值里是 "adb.exe: device 'xxx' not found"，直接当挂载信息用
+// 就会误报成「/data 不是 F2FS」。
+func adbDeviceGone(out string) (string, bool) {
+	s := strings.TrimSpace(out)
+	if s == "" {
+		return "", false
+	}
+	first := s
+	if i := strings.IndexByte(first, '\n'); i >= 0 {
+		first = first[:i]
+	}
+	first = strings.TrimSpace(first)
+	low := strings.ToLower(first)
+	// adb 的措辞会把序列号夹在中间，例如 "device '9f1ec9e3' not found"，
+	// 所以不能只匹配完整短语，还要处理「device + not found」同时出现的情况。
+	if strings.Contains(low, "device") && strings.Contains(low, "not found") {
+		return first, true
+	}
+	for _, pat := range []string{
+		"device offline",
+		"no devices/emulators found",
+		"no devices found",
+		"more than one device",
+		"unauthorized",
+		"cannot connect to daemon",
+	} {
+		if strings.Contains(low, pat) {
+			return first, true
+		}
+	}
+	return "", false
 }
 
 // Invoke-AdbBin：把设备端的二进制输出原样落到文件。
