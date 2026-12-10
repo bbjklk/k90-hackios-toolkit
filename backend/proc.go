@@ -294,9 +294,14 @@ func (a *App) AdbSerial() string {
 }
 
 // invalidateSerial 设备状态变化后允许重新选择（比如换线、插拔）
+//
+// 必须同时清掉序列号本身：只把 serialChecked 置 false 的话，下一次
+// selectAdbSerial 会重新选，但在此之前任何 AdbSerial() 调用仍返回旧值，
+// adbArgs/fastbootArgs 就会继续拼上那个已经不存在的 -s。
 func (a *App) invalidateSerial() {
 	a.serialMu.Lock()
 	a.serialChecked = false
+	a.serial = ""
 	a.serialMu.Unlock()
 }
 
