@@ -807,11 +807,24 @@ func (a *App) stepAssemble() error {
 	} else {
 		a.log.Warn("Windows 支持补丁没打上，合成大概率在 var.skel 处报哈希不符")
 	}
-	// 上游 v0.2.6 默认 cmdline 缺 wifi=1，不加则 iOS 里搜不到任何 Wi-Fi
-	if a.ensureWifiArg() {
-		a.log.Ok("已把 wifi=1 注入默认启动参数（上游 v0.2.6 缺失，实测必需）")
+	// Windows 没有 os.fchmod，mkpayload.py 写 payload 时会抛 AttributeError
+	if a.ensureMkpayloadFchmod() {
+		a.log.Ok("mkpayload.py 的 fchmod 已改为 Windows 兼容写法")
 	} else {
-		a.log.Warn("没能注入 wifi=1，iOS 里 Wi-Fi 将不可用")
+		a.log.Warn("mkpayload.py 补丁没打上，Windows 下合成会崩在写 payload")
+	}
+	// mkapfs.py 用 ProcessPoolExecutor，Windows 的 spawn 会让子进程在导入阶段崩
+	if a.ensureMkapfsThreadPool() {
+		a.log.Ok("mkapfs.py 已改用线程池（Windows 进程池会崩）")
+	} else {
+		a.log.Warn("mkapfs.py 补丁没打上，Windows 下建 root.apfs 会崩")
+	}
+	// 上游 v0.2.6 默认 cmdline 缺 wifi=1，不加则 iOS 里搜不到任何 Wi-Fi。
+	// v0.2.8 起已内置，这里检测到已存在会直接返回 true。
+	if a.ensureWifiArg() {
+		a.log.Ok("wifi=1 已在默认启动参数里（v0.2.8 起上游自带，v0.2.6 由本工具注入）")
+	} else {
+		a.log.Warn("启动参数里没有 wifi=1，iOS 里 Wi-Fi 将不可用")
 	}
 
 	fwDir := filepath.Join(a.cfg.RelDir, "fw")

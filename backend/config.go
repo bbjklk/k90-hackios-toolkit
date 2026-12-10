@@ -25,10 +25,15 @@ import (
 //
 // 每次发版必须同步：这里的 ToolVer、GitHub 的 tag、Release 标题三者一致。
 const (
-	ToolVer = "2.2"
+	ToolVer = "3.0"
 )
 
 var WhatNew = []string{
+	// ———— v3.0 ————
+	"跟随上游到 v0.2.8：默认启动参数已内置 wifi=1，并新增基带参数 modem=3 bb=1。",
+	"v0.2.8 的 release 校验结构变了（去掉了 PATCHED 机制），豁免逻辑重新适配了两种写法。",
+	"补上 mkpayload.py 的 os.fchmod 补丁：Windows 没有这个函数，合成会崩在写 payload。",
+	"补上 mkapfs.py 的进程池补丁：Windows 的 spawn 会让子进程在导入阶段崩，改用线程池。",
 	// ———— v2.2 ————
 	"内置各 Python 版本的 lzfse 扩展：解密 IPSW 不再依赖 pip、镜像源和系统 DLL。",
 	"修：读不到出厂 Wi-Fi MAC 导致合成中断（ethtool 需要 root，另加 sysfs / persist 两路回退）。",
@@ -38,7 +43,6 @@ var WhatNew = []string{
 	"二进制备份改为流式落盘，Full 模式备份大分区不再把整个镜像读进内存。",
 	// ———— 能力说明 ————
 	"完整部署链路：ipsw 下载解密、固件采集、boot 合成、分区改写、数据卷建立、刷入 loader。",
-	"自动注入 wifi=1 启动参数（上游 v0.2.6 缺失，不补则 iOS 搜不到任何 Wi-Fi）。",
 	"二进制分区读取走 exec-out，不做换行改写，回读校验才准。",
 	"验屏闸门：只 boot loader-shell.img，必须输入 SAW MENU 才继续。",
 	"备份清单：默认 18 个关键分区，Full 模式枚举全部 ≤2 GiB 分区。",
@@ -71,10 +75,20 @@ type Release struct {
 
 var KnownReleases = map[string]Release{
 	"v0.2.6": {Ver: "v0.2.6", Name: "hackios-k90-v0.2.6.tar.gz", Sha: "6e640687d41e47375c0d59ca9acf88ab4fc57027972e91c0d16a0646963ea82f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
+	"v0.2.8": {Ver: "v0.2.8", Name: "hackios-k90-v0.2.8.tar.gz", Sha: "6d2ff0a79496c416f20988cc7bc3f4724e2dfc869ff1c42d6b18ab03a0a26b9f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 }
 
-// LatestReleaseVer 当前唯一支持的版本（只保留最新，不再内置旧版）
-const LatestReleaseVer = "v0.2.6"
+// LatestReleaseVer 默认使用的上游版本。
+//
+// v0.2.8 相对 v0.2.6：
+//   - DEFAULT_CMDLINE 已内置 wifi=1（不再需要注入）
+//   - 新增基带参数 modem=3 bb=1 modem_no_wds=1 modem_nas_usage=2
+//   - 新增 fb_idle_probe=3
+//   - assemble.py 的 release 校验结构变了（没有 PATCHED 机制，需要重新注入）
+//   - mkapfs.py 在 Windows 上用 ProcessPoolExecutor 会崩，需要换成线程池
+//
+// v0.2.6 保留在表里，方便回退到已知可用的旧版本。
+const LatestReleaseVer = "v0.2.8"
 
 // 分区布局常量（对应 $Carve）
 type CarveLayout struct {

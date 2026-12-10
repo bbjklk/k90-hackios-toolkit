@@ -248,12 +248,19 @@ func (a *App) ensurePatchExemption() bool {
 	}
 
 	loop := `        if rel != "manifest.json" and digest(RELEASE / rel) != want:`
+	loopNew := `        if digest(path) != want:`
 	if !strings.Contains(at, "if rel in PATCHED") {
-		if !strings.Contains(at, loop) {
+		guard := "        if rel in PATCHED and os.environ.get(\"HACKIOS_ALLOW_PATCHED\") == \"1\":\n            continue\n"
+		switch {
+		case strings.Contains(at, loop):
+			// v0.2.6 的校验写法
+			at = strings.Replace(at, loop, guard+loop, 1)
+		case strings.Contains(at, loopNew):
+			// v0.2.8 改成先 path.is_file() 再比对 digest(path)
+			at = strings.Replace(at, loopNew, guard+loopNew, 1)
+		default:
 			return false
 		}
-		at = strings.Replace(at, loop,
-			"        if rel in PATCHED and os.environ.get(\"HACKIOS_ALLOW_PATCHED\") == \"1\":\n            continue\n"+loop, 1)
 	}
 
 	if !a.patchListComplete(at) {
@@ -465,6 +472,72 @@ func (a *App) ensureLzfseImport() bool {
         pass
 ` + anchor
 	src = strings.Replace(src, anchor, patched, 1)
+	if !a.writeWithProbe(p, src) {
+		return false
+	}
+	return a.ensurePatchExemption()
+}
+// ensureMkpayloadFchmod 修 mkpayload.py 在 Windows 上调用 os.fchmod 崩溃。
+//
+// Windows 没有 fchmod，Python 在那边根本没有这个属性，
+// 合成到写 payload 时会抛 AttributeError，后面整条链路都停。
+// 改成：Windows 用 os.chmod(路径)，其它平台保持 fchmod(fileno)。
+func (a *App) ensureMkpayloadFchmod() bool {
+	p := filepath.Join(a.cfg.RelDir, "hackios-xnu-kernel", "xnuloader", "mkpayload.py")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	src := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if strings.Contains(src, "os.chmod(out.name") {
+		return true // 已打过
+	}
+	old := `        os.fchmod(out.fileno(), 0o600)`
+	if !strings.Contains(src, old) {
+		return false
+	}
+	patched := `        if os.name == "nt":
+            os.chmod(out.name, 0o600)
+        else:
+            os.fchmod(out.fileno(), 0o600)`
+	src = strings.Replace(src, old, patched, 1)
+	if !a.writeWithProbe(p, src) {
+		return false
+	}
+	return a.ensurePatchExemption()
+}
+
+// ensureMkapfsThreadPool 修 mkapfs.py 在 Windows 上用 ProcessPoolExecutor 崩溃。
+//
+// 现象：BrokenProcessPool / "TypeError: attribute name must be string, not 'code'"
+// / "get_ident returned a result with an exception set"。
+// 根因是 Windows 的 spawn 启动方式会重新导入主模块，进程池里的子进程
+// 在导入阶段就炸了。
+//
+// 改用线程池：压缩走 zlib（C 扩展，会释放 GIL），并行度基本不受影响。
+func (a *App) ensureMkapfsThreadPool() bool {
+	p := filepath.Join(a.cfg.RelDir, "hackios-xnu-userland", "tools", "apfs", "mkapfs.py")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	src := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if strings.Contains(src, "ThreadPoolExecutor()") {
+		return true // 已打过
+	}
+	old := `            pool = concurrent.futures.ProcessPoolExecutor()`
+	if !strings.Contains(src, old) {
+		return false
+	}
+	patched := `            # Windows 上 ProcessPoolExecutor 会因 spawn 重新导入主模块而崩
+            # （BrokenProcessPool / get_ident 异常），这里改用线程池：
+            # zlib 是 C 扩展，压缩时释放 GIL，并行度仍然够。
+            import os as _os
+            if _os.name == "nt":
+                pool = concurrent.futures.ThreadPoolExecutor()
+            else:
+                pool = concurrent.futures.ProcessPoolExecutor()`
+	src = strings.Replace(src, old, patched, 1)
 	if !a.writeWithProbe(p, src) {
 		return false
 	}
