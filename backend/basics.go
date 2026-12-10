@@ -143,6 +143,68 @@ func (a *App) missingRequired(items map[string]EnvItem) []string {
 
 var regexpWingetID = regexp.MustCompile(`winget install\s+(\S+)`)
 
+// findPlatformTools 在常见位置找 platform-tools 目录（返回 adb.exe 的路径）。
+//
+// 为什么不能只靠 exec.LookPath：大量用户其实已经装了 Android SDK 或
+// 单独解压过 platform-tools，只是没加进 PATH。而 winget 的
+// Google.PlatformTools 是从 dl.google.com 拉的，国内基本下不动，
+// 所以「先找本地」比「先联网装」可靠得多。
+func findPlatformTools() string {
+	// 1) 明确可能的位置
+	candidates := []string{
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Android", "Sdk", "platform-tools", "adb.exe"),
+		filepath.Join(os.Getenv("USERPROFILE"), "platform-tools", "adb.exe"),
+		filepath.Join(os.Getenv("USERPROFILE"), "Downloads", "platform-tools", "adb.exe"),
+		filepath.Join(os.Getenv("ProgramFiles"), "platform-tools", "adb.exe"),
+		`C:\platform-tools\adb.exe`,
+		`D:\platform-tools\adb.exe`,
+		`E:\platform-tools\adb.exe`,
+		`F:\platform-tools\adb.exe`,
+		`C:\Android\platform-tools\adb.exe`,
+	}
+	for _, p := range candidates {
+		if p != "" && fileNonEmpty(p) {
+			return p
+		}
+	}
+	// 2) winget 装的 PlatformTools 在 WinGet\Packages 下带哈希后缀，只能通配
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		pat := filepath.Join(local, "Microsoft", "WinGet", "Packages",
+			`*Google.PlatformTools*\platform-tools\adb.exe`)
+		if matches, err := filepath.Glob(pat); err == nil {
+			for _, m := range matches {
+				if fileNonEmpty(m) {
+					return m
+				}
+			}
+		}
+	}
+	// 3) 磁盘根目录下常见的两级目录（用户常把 zip 解压在 D:\xxx\platform-tools）
+	roots := []string{`C:\`, `D:\`, `E:\`, `F:\`}
+	suffixes := []string{
+		`platform-tools\adb.exe`,
+		`*\platform-tools\adb.exe`,
+		`*\*\platform-tools\adb.exe`,
+		`*\platform-tools-latest-windows\platform-tools\adb.exe`,
+		`Android\platform-tools\adb.exe`,
+		`*\Android\platform-tools\adb.exe`,
+	}
+	for _, root := range roots {
+		for _, suf := range suffixes {
+			matches, err := filepath.Glob(root + suf)
+			if err != nil {
+				continue
+			}
+			for _, m := range matches {
+				if fileNonEmpty(m) {
+					return m
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // repairWithWinget 等价 Repair-WithWinget：后台装 + 超时 + 只回显关键行
 func (a *App) repairWithWinget(id string, timeoutSec int) {
 	a.log.Step("winget install " + id)
@@ -159,6 +221,7 @@ func (a *App) repairWithWinget(id string, timeoutSec int) {
 	}
 	if r.Err != nil && strings.Contains(fmtErr(r.Err), "deadline") {
 		a.log.Warn(fmt.Sprintf("%s 安装超时（%ds），可能是网络慢或需要手动确认", id, timeoutSec))
+		a.log.ManualHelp(id)
 		return
 	}
 	a.log.Warn(id + " 自动安装失败")
@@ -176,6 +239,7 @@ func (a *App) repairWithWinget(id string, timeoutSec int) {
 	if shown == 0 {
 		a.log.Note("没有可用的错误摘要，可能 winget 不可用或需要手动确认。")
 	}
+	a.log.ManualHelp(id)
 }
 
 // installPipPackage 装一个 Python 包。
@@ -277,13 +341,27 @@ func (a *App) checkEnv() map[string]EnvItem {
 	} else {
 		r["7-Zip"] = EnvItem{Ok: false, Detail: "不在 PATH（需 >= 23）", Fix: "winget install 7zip.7zip"}
 	}
-	// adb / fastboot
+	// adb / fastboot：先看 PATH，再扫本地常见位置。
+	// 很多用户其实装过 platform-tools，只是没进 PATH；
+	// 而 winget 的 Google 包从 dl.google.com 拉，国内基本下不动。
+	ptDir := ""
+	if adbPath := findPlatformTools(); adbPath != "" {
+		ptDir = filepath.Dir(adbPath)
+		if p := os.Getenv("PATH"); !strings.Contains(strings.ToLower(p), strings.ToLower(ptDir)) {
+			_ = os.Setenv("PATH", ptDir+string(os.PathListSeparator)+p)
+			a.log.Note("在 " + ptDir + " 找到 platform-tools，已临时加进 PATH")
+		}
+	}
 	bothOK := true
 	for _, tool := range []string{"adb", "fastboot"} {
 		if p, err := exec.LookPath(tool); err == nil {
 			r[tool] = EnvItem{Ok: true, Detail: p}
 		} else {
-			r[tool] = EnvItem{Ok: false, Detail: "不在 PATH", Fix: "winget install Google.PlatformTools"}
+			detail := "不在 PATH"
+			if ptDir != "" {
+				detail = "在 " + ptDir + "，但没有 " + tool + ".exe"
+			}
+			r[tool] = EnvItem{Ok: false, Detail: detail, Fix: "winget install Google.PlatformTools"}
 			bothOK = false
 		}
 	}

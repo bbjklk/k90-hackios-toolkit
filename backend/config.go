@@ -25,10 +25,13 @@ import (
 //
 // 每次发版必须同步：这里的 ToolVer、GitHub 的 tag、Release 标题三者一致。
 const (
-	ToolVer = "3.0"
+	ToolVer = "3.1"
 )
 
 var WhatNew = []string{
+	// ———— v3.1 ————
+	"环境补齐改为先扫本地：已装过 platform-tools 但没进 PATH 的，现在能自动找到。",
+	"winget 装不上时给手动方案（PlatformTools 走 dl.google.com，国内经常不通）。",
 	// ———— v3.0 ————
 	"跟随上游到 v0.2.8：默认启动参数已内置 wifi=1，并新增基带参数 modem=3 bb=1。",
 	"v0.2.8 的 release 校验结构变了（去掉了 PATCHED 机制），豁免逻辑重新适配了两种写法。",

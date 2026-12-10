@@ -146,3 +146,34 @@ func fmtErr(err error) string {
 	parts := strings.Split(strings.ReplaceAll(err.Error(), "\r\n", "\n"), "\n")
 	return fmt.Sprintf("%s", strings.TrimSpace(parts[0]))
 }
+
+// ManualHelp winget 自动安装失败时给手动方案。
+//
+// 主要针对国内网络：Google.PlatformTools 的包从 dl.google.com 拉，
+// 基本下不动；Python 从 python.org 拉，慢但一般能通。
+func (l *LogSink) ManualHelp(id string) {
+	l.Emit("", ColorDefault)
+	switch id {
+	case "Google.PlatformTools":
+		l.Emit("     Google 的 platform-tools 从 dl.google.com 下载，国内经常不通。", ColorYellow)
+		l.Note("     手动装（任选一种）：")
+		l.Note("       1. 浏览器打开 https://developer.android.google.cn/studio/releases/platform-tools")
+		l.Note("       2. 下载 Windows 版 zip，解压到比如 D:\\platform-tools")
+		l.Note("       3. 把 D:\\platform-tools 加进系统 PATH（或者解压到工具目录旁边也行）")
+		l.Note("       4. 重开本工具，再跑一次环境检查")
+		l.Note("     如果已经装过 Android Studio，platform-tools 一般在：")
+		l.Note("       %LOCALAPPDATA%\\Android\\Sdk\\platform-tools")
+	case "Python.Python.3.12":
+		l.Emit("     Python 从 python.org 下载，慢但通常能通；不行就手动装。", ColorYellow)
+		l.Note("     1. 打开 https://www.python.org/downloads/windows/")
+		l.Note("     2. 下载最新的 3.12 或 3.13（64-bit installer）")
+		l.Note("     3. 安装时务必勾选 “Add python.exe to PATH”")
+		l.Note("     4. 重开本工具，再跑一次环境检查")
+	case "7zip.7zip":
+		l.Emit("     7-Zip 一般能装上；不行就手动下载。", ColorYellow)
+		l.Note("     https://www.7-zip.org/download.html")
+	default:
+		l.Emit("     可以到对应软件的官网手动下载安装，装完重开本工具。", ColorYellow)
+	}
+	l.Emit("", ColorDefault)
+}
