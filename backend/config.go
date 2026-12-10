@@ -25,10 +25,13 @@ import (
 //
 // 每次发版必须同步：这里的 ToolVer、GitHub 的 tag、Release 标题三者一致。
 const (
-	ToolVer = "3.1"
+	ToolVer = "3.2"
 )
 
 var WhatNew = []string{
+	// ———— v3.2 ————
+	"新增「续接当前部署」：中断后从上次的节点继续，不用从头再跑 1~2 小时。",
+	"环境补齐新增国内镜像直下：Python 走华为云/阿里云，adb 走腾讯云，只下缺的那个。",
 	// ———— v3.1 ————
 	"环境补齐改为先扫本地：已装过 platform-tools 但没进 PATH 的，现在能自动找到。",
 	"winget 装不上时给手动方案（PlatformTools 走 dl.google.com，国内经常不通）。",

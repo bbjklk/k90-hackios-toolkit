@@ -36,3 +36,6 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 部署断点（运行时生成，不提交）
+deploy_state.json

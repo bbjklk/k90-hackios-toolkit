@@ -54,6 +54,9 @@ type App struct {
 	progressIdx   int
 	progressTotal int
 	progressStage string
+
+	// 部署断点：非 nil 时 runNode 会记录进度、跳过已完成节点
+	deployState *DeployState
 }
 
 func NewApp() *App {

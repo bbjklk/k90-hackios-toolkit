@@ -112,6 +112,16 @@ func (a *App) RunInstall() {
 	})
 }
 
+// RunResumeInstall 从断点继续部署。
+//
+// 实际的续跑判断在 startInstall 里（读 deploy_state.json，跳过已完成节点），
+// 这里只是换一个任务名，让日志里能看出这次是「续接」而不是「新建」。
+func (a *App) RunResumeInstall() {
+	a.runTask("续接部署", false, func(ctx context.Context) error {
+		return a.startInstall(ctx)
+	})
+}
+
 // RunRestore 恢复安卓（写操作）
 func (a *App) RunRestore() {
 	a.runTask("恢复安卓", false, func(ctx context.Context) error {

@@ -459,3 +459,14 @@ button { font-family: inherit; color: inherit; }
   width: auto; min-width: 26px; padding: 0 7px;
   font-size: 11px; font-weight: 600; letter-spacing: .02em; line-height: 1;
 }
+
+/* 「续接当前部署」有断点时的提示：右上角一个小圆点 */
+#btn-resume { position: relative; }
+#btn-resume.has-pending::after {
+  content: '';
+  position: absolute;
+  top: 8px; right: 10px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent, #ff7a29);
+  box-shadow: 0 0 0 2px rgba(255, 122, 41, .18);
+}

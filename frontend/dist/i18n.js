@@ -17,6 +17,7 @@ const I18N = {
     'sec.help': '说明与入口',
 
     'btn.install': '完整部署 iOS',
+    'btn.resume': '续接当前部署',
     'btn.fastflash': '重刷 boot（快速通道）',
     'btn.backtoandroid': '一键回安卓（切 a 槽）',
     'btn.restore': '恢复安卓（原厂 GPT）',
@@ -68,6 +69,7 @@ const I18N = {
     'sec.help': 'Docs & Links',
 
     'btn.install': 'Full iOS Deployment',
+    'btn.resume': 'Resume Deployment',
     'btn.fastflash': 'Reflash boot (fast path)',
     'btn.backtoandroid': 'Back to Android (slot a)',
     'btn.restore': 'Restore Android (stock GPT)',

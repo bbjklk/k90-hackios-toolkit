@@ -308,3 +308,14 @@ setInterval(syncGate, 2000);
 
 // 界面双语：首帧应用上次选择并绑定切换按钮
 if (typeof initLangSwitch === 'function') initLangSwitch();
+
+// 启动时查一次部署断点：有断点就给「续接」按钮加个高亮点，让人知道能接着跑
+(function initResumeBadge() {
+  if (!App || typeof App.call !== 'function') return;
+  App.call('GetPendingDeploy').then((info) => {
+    const btn = document.getElementById('btn-resume');
+    if (!btn || !info || !info.exists) return;
+    btn.classList.add('has-pending');
+    btn.title = '上次部署停在「' + (info.lastDone || '未知') + '」，已完成 ' + info.doneCount + ' 步';
+  }).catch(() => {});
+})();

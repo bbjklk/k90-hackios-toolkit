@@ -71,9 +71,20 @@ func (a *App) stepEnvironment(install bool) error {
 		return nil
 	}
 
-	// 逐个补齐
+	// 逐个补齐。
+	// 顺序：国内镜像直下 → winget → pip。
+	// 直下排最前是因为 winget 的 Google 包要连 dl.google.com，国内基本不通，
+	// 而华为云/腾讯云的镜像实测都能连。体积上也更省：只下缺的那一个。
+	ctx := context.Background()
 	for _, k := range bad {
 		it := items[k]
+		switch k {
+		case "Python", "adb", "fastboot":
+			if a.downloadEnvComponent(ctx, k) {
+				continue
+			}
+			a.log.Note("国内镜像直下没成功，退回 winget 再试一次")
+		}
 		if m := regexpWingetID.FindStringSubmatch(it.Fix); len(m) > 1 {
 			a.repairWithWinget(m[1], 600)
 			continue

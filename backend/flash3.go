@@ -25,14 +25,22 @@ func (a *App) runNode(name string, fn func() error) error {
 		a.log.Warn("「" + name + "」开始前检测到已中止，流程停止。")
 		return errAborted
 	}
+	// 断点续跑：上次已经跑完的节点直接跳过
+	if a.deployShouldSkip(name) {
+		a.progressTick(name, "上次已完成")
+		a.log.Note("「" + name + "」上次已完成，跳过")
+		return nil
+	}
 	a.progressTick(name, "")
 	a.log.Step(name)
 	if err := fn(); err != nil {
 		if err == errAborted {
 			a.log.Warn("「" + name + "」被中止。")
+			a.deployMarkFailed(name, "用户中止")
 			return errAborted
 		}
 		a.log.Err(fmt.Sprintf("「%s」失败：%s", name, fmtErr(err)))
+		a.deployMarkFailed(name, fmtErr(err))
 		a.printRecoveryHint(name)
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -40,6 +48,8 @@ func (a *App) runNode(name string, fn func() error) error {
 		a.log.Warn("「" + name + "」结束时检测到已中止，流程停止。")
 		return errAborted
 	}
+	// 只有真正跑完才记进度；失败或中止都不记，下次还要重试这一步
+	a.deployMarkDone(name)
 	return nil
 }
 
@@ -1171,6 +1181,24 @@ func (a *App) startInstall(ctx context.Context) error {
 	a.showCapabilityWarning()
 	if !a.assertToken("确认你接受上面这些限制。", "I KNOW") { return errAborted }
 
+	// 断点续跑：有未完成的部署就接着上次往下走，而不是从头再来一遍。
+	// 一次完整部署 1~2 小时，中途断一次重头来太折磨。
+	if st := a.loadDeployState(); st != nil {
+		a.deployState = st
+		last := ""
+		if n := len(st.Done); n > 0 {
+			last = st.Done[n-1]
+		}
+		a.log.Warn(fmt.Sprintf("检测到未完成的部署：已完成 %d 步，最后一步「%s」，将从断点继续。", len(st.Done), last))
+		if st.Failed != "" {
+			a.log.Note("上次失败在「" + st.Failed + "」：" + st.Note + "，这一步会重试")
+		}
+		a.log.Note("想从头开始：点「放弃断点」按钮，或删掉 " + a.deployStatePath())
+	} else {
+		a.deployState = &DeployState{StartedAt: time.Now().Format("2006-01-02 15:04:05")}
+		a.saveDeployState(a.deployState)
+	}
+
 	a.startProgress(15)
 
 	var tar string
@@ -1197,6 +1225,13 @@ func (a *App) startInstall(ctx context.Context) error {
 	if err := a.runNode("刷入 loader", func() error { return a.stepFlashLoader() }); err != nil { return err }
 
 	a.finishProgress()
+	// 全部跑完，断点作废
+	if a.deployState != nil {
+		a.deployState.Finished = true
+		a.saveDeployState(a.deployState)
+	}
+	a.deployState = nil
+	a.clearDeployState()
 	a.showBootInstructions()
 	return nil
 }
