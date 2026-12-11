@@ -16,17 +16,20 @@ import (
 // ============================================================================
 
 // Plan 对应 Step-Plan 返回的分区规划对象
+//
+// 带 json 标签是因为它会被落盘到 carve\plan.json：续接部署时「分区规划」
+// 节点会被跳过，必须能从这里恢复出写入偏移，不能靠闭包变量。
 type Plan struct {
-	UserdataFirst int64
-	UserdataLast  int64
-	DarwinFirst   int64
-	DarwinLast    int64
-	VarFirst      int64
-	VarLast       int64
-	F2fsBlocks    int64
-	TailSkip      int64
-	TailSeek      int64
-	TailCount     int64
+	UserdataFirst int64 `json:"userdataFirst"`
+	UserdataLast  int64 `json:"userdataLast"`
+	DarwinFirst   int64 `json:"darwinFirst"`
+	DarwinLast    int64 `json:"darwinLast"`
+	VarFirst      int64 `json:"varFirst"`
+	VarLast       int64 `json:"varLast"`
+	F2fsBlocks    int64 `json:"f2fsBlocks"`
+	TailSkip      int64 `json:"tailSkip"`
+	TailSeek      int64 `json:"tailSeek"`
+	TailCount     int64 `json:"tailCount"`
 }
 
 var (
@@ -147,6 +150,11 @@ func (a *App) stepPlan() (*Plan, error) {
 
 // stepCarve 等价 Step-Carve（三道确认闸门 + f2fs 缩容 + GPT 写入）
 func (a *App) stepCarve(p *Plan) error {
+	// p 为 nil 说明上游没把规划传下来（续接状态异常）。这里必须显式拒绝：
+	// 空指针 panic 会发生在取 DarwinFirst 那一行，比明确报错难查得多。
+	if p == nil {
+		return fmt.Errorf("分区规划为空（续接状态异常），未做任何修改。请点「放弃断点」后从头部署。")
+	}
 	// 前置校验：少任何一个字段都不能开始
 	if p.DarwinFirst <= 0 || p.F2fsBlocks <= 0 || p.TailSkip <= 0 || p.TailSeek <= 0 || p.TailCount <= 0 {
 		return fmt.Errorf("分区规划的字段不完整，未做任何修改。请重新运行分区规划。")
@@ -209,6 +217,10 @@ var (
 
 // stepWriteImages 等价 Step-WriteImages（写入 + 写后回读 SHA-256 校验）
 func (a *App) stepWriteImages(p *Plan) error {
+	// 同 stepCarve：没有规划就算不出 seek 偏移，宁可停下也不猜
+	if p == nil {
+		return fmt.Errorf("分区规划为空（续接状态异常），未写入任何镜像。请点「放弃断点」后从头部署。")
+	}
 	// 写之前先确认手机放得下（最大单个 dmg 约 9.8 GB）。
 	// /data 不够会在写到一半失败、留下不完整分区，比提前拒绝危险得多。
 	if err := a.checkPhoneFreeSpace(12); err != nil {

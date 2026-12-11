@@ -11,8 +11,10 @@ package backend
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -150,6 +152,127 @@ func (a *App) GetPendingDeploy() PendingDeployInfo {
 // DiscardPendingDeploy 放弃断点，从头开始
 func (a *App) DiscardPendingDeploy() bool {
 	a.clearDeployState()
-	a.log.Note("已清除部署断点，下次部署从头开始")
+	// 规划也是断点的一部分：留着它，下次续接可能拿到一份和现状不符的布局
+	_ = os.Remove(a.planPath())
+	a.log.Note("已清除部署断点与分区规划，下次部署从头开始")
 	return true
+}
+
+// ============================================================================
+//  分区规划的落盘与恢复
+//
+//  为什么需要这个文件：
+//  「分区规划」节点一旦被断点跳过，闭包里那个 plan 变量就一直是 nil，
+//  而后面改写 GPT、写系统盘都要靠它算 LBA 偏移 —— 原来的代码在这里直接
+//  空指针 panic，被 recover 兜成「内部异常」，用户每次续接都崩在同一步。
+//
+//  所以规划必须落盘：续接时从磁盘读回来，而不是指望内存里还有个变量。
+// ============================================================================
+
+// planFile 分区规划文件名（放在 carve\ 下，和 gpt-head.new 等产物同目录）
+const planFile = "plan.json"
+
+// carveNodeName 改写分区表这一步的节点名。
+// 独立成常量是因为「能否安全重算规划」要靠它判断，名字改了两边必须同步。
+const carveNodeName = "改写分区表（GPT）"
+
+// planPath 分区规划文件路径
+func (a *App) planPath() string {
+	return filepath.Join(a.cfg.CarveDir, planFile)
+}
+
+// savePlan 把规划落盘（原子写）
+func (a *App) savePlan(p *Plan) error {
+	if p == nil {
+		return fmt.Errorf("内部错误：分区规划为空")
+	}
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileSafe(a.planPath(), data)
+}
+
+// loadPlan 读回落盘的规划；不存在或损坏返回错误
+func (a *App) loadPlan() (*Plan, error) {
+	data, err := os.ReadFile(a.planPath())
+	if err != nil {
+		return nil, err
+	}
+	var p Plan
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, err
+	}
+	// 字段残缺的规划等于没有，宁可报错也不要用半截数据算偏移
+	if p.DarwinFirst <= 0 || p.F2fsBlocks <= 0 || p.TailSkip <= 0 || p.TailSeek <= 0 || p.TailCount <= 0 {
+		return nil, fmt.Errorf("plan.json 字段不完整")
+	}
+	return &p, nil
+}
+
+// deviceAlreadyCarved 直接问设备：darwin 分区是不是已经存在了。
+//
+// 为什么不能只看断点：旧版本的「改写分区表」是裸调用，不记断点，
+// 所以老 deploy_state.json 里可能「GPT 已经改过，但没有这一条记录」。
+// 只看断点会把这种情况误判成「没改过」，进而去重新探测一台已经变过布局的手机。
+func (a *App) deviceAlreadyCarved() bool {
+	ls := a.invokeAdb("ls /dev/block/by-name", true, true)
+	// darwin_var 也会命中 "darwin"，两者都说明已经改过分区表
+	return strings.Contains(ls, "darwin")
+}
+
+// ensurePlanForResume 拿到本次部署可用的分区规划。
+//
+// runNode 命中「上次已完成」时会直接跳过，不会执行闭包，plan 保持 nil。
+// 这里分三种情况处理，优先级从高到低：
+//
+//  1. carve\plan.json 存在
+//     直接用它。它和上次实际写进 GPT 的那份完全一致，最可靠。
+//
+//  2. plan.json 缺失，且分区表确实还没改过
+//     设备分区还是原样（旧版本断点、或上次卡在规划之前），
+//     重新探测一次是只读操作，安全。
+//
+//  3. plan.json 缺失，但分区表已经改过
+//     状态不可信：GPT 已改、/data 已缩容，此时再跑 carve 工具会算出
+//     和现状不符的布局，按它写入等于往错的位置写 15 GB。
+//     这种情况必须明确报错停下，绝不猜。
+//
+// 「改没改过」同时看两个来源：断点记录 + 设备上的 darwin 分区实况。
+// 只看断点会漏掉旧版本留下的断点（那时这一步还不记断点）。
+func (a *App) ensurePlanForResume() (*Plan, error) {
+	if p, err := a.loadPlan(); err == nil {
+		a.log.Ok(fmt.Sprintf("已恢复上次的分区规划（darwin %d..%d，darwin_var %d..%d）",
+			p.DarwinFirst, p.DarwinLast, p.VarFirst, p.VarLast))
+		return p, nil
+	}
+
+	// 断点已经能判定时不再去问设备：那是一次 adb 往返，没必要
+	carvedByState := a.deployShouldSkip(carveNodeName)
+	carvedByDevice := false
+	if !carvedByState {
+		carvedByDevice = a.deviceAlreadyCarved()
+	}
+	if carvedByState || carvedByDevice {
+		why := "断点显示分区表已经改写过"
+		if !carvedByState {
+			why = "手机上已经存在 darwin 分区（说明上次已经改写过分区表，只是旧版本没记进断点）"
+		}
+		return nil, fmt.Errorf(
+			"续接失败：%s，但找不到分区规划文件 %s。\n"+
+				"此时手机的分区布局已经变了，重新探测会得到和实际不符的结果，按它写入会写到错误位置。\n"+
+				"为安全起见这里停止，不做任何修改。\n"+
+				"请点「放弃断点」，然后重新跑一次「完整部署」（已下载的镜像和固件会复用，不会重下 15 GB）。",
+			why, a.planPath())
+	}
+
+	a.log.Note("断点里没有可复用的分区规划，且分区表尚未改写 —— 重新探测一次（只读，不碰手机数据）")
+	p, err := a.stepPlan()
+	if err != nil {
+		return nil, fmt.Errorf("重新探测分区规划失败：%s", fmtErr(err))
+	}
+	if err := a.savePlan(p); err != nil {
+		return nil, fmt.Errorf("保存分区规划失败（续接会失效）：%s", fmtErr(err))
+	}
+	return p, nil
 }

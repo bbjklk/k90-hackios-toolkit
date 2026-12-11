@@ -1199,9 +1199,13 @@ func (a *App) startInstall(ctx context.Context) error {
 		a.saveDeployState(a.deployState)
 	}
 
-	a.startProgress(15)
+	// 16 个节点：原来的 15 个 + 新增的「改写分区表（GPT）」
+	a.startProgress(16)
 
-	var tar string
+	// tar 的路径是确定的，先算出来。
+	// 原来写的是 var tar string，靠闭包赋值——一旦「下载 Release」因续接被跳过，
+	// 闭包不执行，tar 就是空字符串，下一步「校验 SHA-256」会拿空路径去 Stat。
+	tar := filepath.Join(a.cfg.WorkDir, a.cfg.Release.Name)
 	if err := a.runNode("下载 Release", func() error { var e error; tar, e = a.stepDownload(ctx); return e }); err != nil { return err }
 	if err := a.runNode("校验 SHA-256", func() error { return a.stepVerify(tar) }); err != nil { return err }
 	if err := a.runNode("解包", func() error { return a.stepUnpack(tar) }); err != nil { return err }
@@ -1214,9 +1218,38 @@ func (a *App) startInstall(ctx context.Context) error {
 
 	// 数据盘容量：先确认再规划分区。已经分过区的机器走不到这里，不影响。
 	if err := a.runNode("确认数据盘容量", func() error { return a.askCarveSize() }); err != nil { return err }
+
 	var plan *Plan
-	if err := a.runNode("分区规划", func() error { var e error; plan, e = a.stepPlan(); return e }); err != nil { return err }
-	if err := a.stepCarve(plan); err != nil { return err }
+	if err := a.runNode("分区规划", func() error {
+		p, e := a.stepPlan()
+		if e != nil {
+			return e
+		}
+		plan = p
+		// 规划必须落盘：续接时本节点会被跳过，后面改写 GPT、写系统盘
+		// 全靠这里的 LBA 偏移，不能依赖内存里的变量。
+		if e := a.savePlan(p); e != nil {
+			return fmt.Errorf("保存分区规划失败（会导致续接不可用）：%w", e)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	// 续接时「分区规划」被跳过，plan 仍为 nil —— 从落盘的规划恢复。
+	// 这里绝不重新探测：GPT 可能已改写、/data 可能已缩容，
+	// 再跑一次 carve 工具会算出和现状不符的布局（见 ensurePlanForResume 的注释）。
+	if plan == nil {
+		p, e := a.ensurePlanForResume()
+		if e != nil {
+			return e
+		}
+		plan = p
+	}
+
+	// 改写 GPT 是风险最高的一步，必须纳入断点体系。
+	// 原来它是裸调用（a.stepCarve(plan)），既不计进度也不记断点，
+	// 续接时会被重跑一遍——现在它有名字了，做过了就跳过。
+	if err := a.runNode(carveNodeName, func() error { return a.stepCarve(plan) }); err != nil { return err }
 	if err := a.runNode("写入 iOS 系统盘", func() error { return a.stepWriteImages(plan) }); err != nil { return err }
 	// 官方第 9 步后半段：重启让新 GPT 生效，再建空数据卷。
 	// 少了这段，全新部署的 darwin_var 是裸分区，iOS 起来会找不到数据卷。
@@ -1232,6 +1265,8 @@ func (a *App) startInstall(ctx context.Context) error {
 	}
 	a.deployState = nil
 	a.clearDeployState()
+	// 部署已完成，落盘的规划没有意义了；留着反而可能被下一次误用
+	_ = os.Remove(a.planPath())
 	a.showBootInstructions()
 	return nil
 }
