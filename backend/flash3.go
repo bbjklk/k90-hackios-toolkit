@@ -884,6 +884,19 @@ func (a *App) stepAssemble() error {
 	cmd := hideWindow(exec.Command(py, append([]string{asm}, args...)...))
 	cmd.Dir = a.cfg.RelDir
 	cmd.Env = append(os.Environ(), "HACKIOS_ALLOW_PATCHED=1")
+
+	img := filepath.Join(outDir, "boot-ios.img")
+	// 先删掉上一次的产物，再跑合成。
+	//
+	// 原来的判定是「退出码非 0，但 boot-ios.img 存在 → 算成功」。
+	// 而 boot-ios.img 是上一次成功合成留下的，于是：
+	// 改了固件重跑 → assemble.py 崩了 → 旧文件还在 → 判定成功 →
+	// 刷进 boot 分区的是上一版内核。更糟的是写后回读校验也会通过，
+	// 因为它校验的就是这个旧文件，错得毫无痕迹。
+	if err := os.Remove(img); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("清不掉旧的 boot-ios.img：%s", fmtErr(err))
+	}
+
 	// 走统一执行器：这一步在写 root.apfs 和 boot-ios.img，
 	// 中止必须真的停下来，否则用户以为停了、实际还在写镜像
 	res := a.runCmdObj(cmd)
@@ -893,19 +906,23 @@ func (a *App) stepAssemble() error {
 			a.log.Note(l)
 		}
 	}
-
-	img := filepath.Join(outDir, "boot-ios.img")
+	// 退出码非 0 一律失败。旧文件已经被删掉，不存在「看起来还在」的假象。
 	if err != nil {
-		if _, statErr := os.Stat(img); statErr != nil {
-			return fmt.Errorf("合成 boot-ios.img 失败：%s", fmtErr(err))
-		}
+		return fmt.Errorf("合成 boot-ios.img 失败：%s", fmtErr(err))
 	}
 	st, err := os.Stat(img)
 	if err != nil {
 		return fmt.Errorf("合成后找不到 boot-ios.img")
 	}
-	h, _ := sha256Lower(img)
-	a.log.Ok(fmt.Sprintf("boot-ios.img 已合成（%.1f MiB，SHA-256 %s）", float64(st.Size())/(1<<20), h[:16]))
+	h, err := sha256Lower(img)
+	if err != nil {
+		return fmt.Errorf("合成后算不出 boot-ios.img 的 SHA-256：%s", fmtErr(err))
+	}
+	short := h
+	if len(short) > 16 {
+		short = short[:16]
+	}
+	a.log.Ok(fmt.Sprintf("boot-ios.img 已合成（%.1f MiB，SHA-256 %s）", float64(st.Size())/(1<<20), short))
 	return nil
 }
 

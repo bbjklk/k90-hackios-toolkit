@@ -150,9 +150,8 @@ func (a *App) firmwareCheck(export, save bool) error {
 	if _, err := os.Stat(a.cfg.RelDir); err != nil {
 		tar := filepath.Join(a.cfg.WorkDir, a.cfg.Release.Name)
 		if _, e := os.Stat(tar); e != nil {
-			a.log.Err("release 还没解包，也找不到 " + a.cfg.Release.Name)
 			a.log.Note("先点「完整部署 iOS」，它会下载并解包（约 12 MB）。")
-			return nil
+			return a.refuse("release 还没解包，也找不到 %s", a.cfg.Release.Name)
 		}
 		a.log.Note("release 还没解包，先校验再解（只动硬盘）…")
 		if err := a.stepVerify(tar); err != nil {
@@ -165,14 +164,12 @@ func (a *App) firmwareCheck(export, save bool) error {
 
 	a.log.Big("FIRMWARE", "固件比对", "读 modem / bt / zap / iris，与 release 记录和基线比 SHA-256", "")
 	if !a.testAdbDevice() {
-		a.log.Err("没有检测到 Android 设备，先插线并授权 USB 调试")
-		return nil
+		return a.refuse("没有检测到 Android 设备，先插线并授权 USB 调试")
 	}
 	s := a.getDeviceState()
 	if !s.Root {
-		a.log.Err("这项检查需要 root：KernelSU 要在手机上给 adb shell 授权")
 		a.log.Note("su 输出：" + s.RootOut)
-		return nil
+		return a.refuse("这项检查需要 root：KernelSU 要在手机上给 adb shell 授权")
 	}
 
 	a.log.Emit("", ColorDefault)
@@ -183,8 +180,7 @@ func (a *App) firmwareCheck(export, save bool) error {
 
 	want, err := a.fwExpected()
 	if err != nil {
-		a.log.Err(err.Error())
-		return nil
+		return a.refuse("读不到权威固件清单：%s", fmtErr(err))
 	}
 
 	a.log.Emit("", ColorDefault)
@@ -275,8 +271,7 @@ func (a *App) firmwareCheck(export, save bool) error {
 	if save || export {
 		a.log.Emit("", ColorDefault)
 		if len(collected) == 0 {
-			a.log.Err("没读到任何固件，没有东西可以保存")
-			return nil
+			return a.refuse("没读到任何固件，没有东西可以保存或导出")
 		}
 		modelName := strings.TrimSpace(a.invokeAdb("getprop ro.product.model", false, true))
 		if modelName == "" {

@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -231,7 +232,9 @@ func (a *App) stepCarve(p *Plan) error {
 	}
 	for _, c := range cmds {
 		o := a.invokeAdb(c, true, true)
-		if regexpErr.MatchString(o) { return fmt.Errorf("GPT 写入失败：%s", o) }
+		if !ddSucceeded(o) {
+			return fmt.Errorf("GPT 写入失败：%s", strings.TrimSpace(o))
+		}
 		short := c; if len(short) > 60 { short = short[:60] }
 		a.log.Ok(short + "…")
 	}
@@ -243,6 +246,40 @@ var (
 	errAborted = fmt.Errorf("用户中止")
 	regexpErr  = regexp.MustCompile(`error|cannot|No space`)
 )
+
+// refuse 打印错误并返回一个错误，专供「主动拒绝执行」的分支使用。
+//
+// 存在这个函数的唯一理由，是消灭一类反复出现的 bug：
+// 函数里 a.log.Err("没检测到设备") 之后写 return nil，
+// runTask 拿到 nil 就报告「跑完了」，界面绿字、进度 100%，
+// 而用户什么都没做成。刷机工具最不能容忍这种假成功 ——
+// 用户会以为刷进去了，然后去排查为什么开不了机。
+//
+// 约定：任何「没做成」的出口都必须返回 error，哪怕它只是环境不满足。
+func (a *App) refuse(format string, args ...interface{}) error {
+	msg := fmt.Sprintf(format, args...)
+	a.log.Err(msg)
+	return errors.New(msg)
+}
+
+// ddSucceeded 判断一次 dd 写入是否真的成功。
+//
+// 原来的判定是 `regexpErr = error|cannot|No space`，漏了最典型的一种失败：
+// root 授权被撤、dm 只读时的 "Permission denied" / "Operation not permitted"。
+// 漏判的后果不是报错，而是继续往下走 —— 分区表根本没写进去，
+// 日志却打「GPT 已写入」，接着往一个旧布局里写 15 GB。
+//
+// 现在的判定反过来：必须看到 dd 自己的统计行 "records out" 才算成功。
+// 宁可误报失败让人重试，也不能漏报失败让人以为写好了。
+func ddSucceeded(out string) bool {
+	if strings.TrimSpace(out) == "" {
+		return false
+	}
+	if regexpWriteDeny.MatchString(out) {
+		return false
+	}
+	return strings.Contains(out, "records out")
+}
 
 // stepWriteImages 等价 Step-WriteImages（写入 + 写后回读 SHA-256 校验）
 func (a *App) stepWriteImages(p *Plan) error {
@@ -280,7 +317,9 @@ func (a *App) stepWriteImages(p *Plan) error {
 		if err := a.pushFile(src, "/data/local/tmp/"+m.f); err != nil { return err }
 		c := fmt.Sprintf("dd if=/data/local/tmp/%s of=/dev/block/sda bs=4096 seek=%d conv=notrunc,fsync && rm -f /data/local/tmp/%s", m.f, m.seek, m.f)
 		o := a.invokeAdb(c, true, true)
-		if strings.Contains(o, "error") || strings.Contains(o, "cannot") { return fmt.Errorf("写入 %s 失败：%s", m.f, o) }
+		if !ddSucceeded(o) {
+			return fmt.Errorf("写入 %s 失败：%s", m.f, strings.TrimSpace(o))
+		}
 		// 写后回读校验：哈希在手机上算，只有 64 字节回传
 		blocks := info.Size() / 4096
 		expect, err := sha256Lower(src)

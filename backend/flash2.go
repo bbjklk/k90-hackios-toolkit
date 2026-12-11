@@ -152,7 +152,7 @@ func (a *App) stepRestore() error {
 		a.log.Emit("       3) 进系统、插线授权，再运行一次「恢复安卓」把 GPT 写回去", ColorWhite)
 		a.log.Emit("", ColorDefault)
 		a.log.Note("carve\\ 里的 GPT 备份没动过，按上面走完一定能还原。")
-		return nil
+		return a.refuse("手机停在 loader 模式，GPT 没有写回（loader 的 fastboot 写不了分区表）。按上面三步操作后重新运行「恢复安卓」。")
 	}
 
 	o := a.runCommand("fastboot", a.fastbootArgs("set_active", "a")...)
@@ -190,7 +190,7 @@ func (a *App) stepBackToAndroid() error {
 		a.log.Emit("       3) 出现 Select Boot System 后用音量键选 Boot Android，电源键确认", ColorWhite)
 		a.log.Emit("       4) 如果重启后落在 fastboot，再运行一次本项", ColorWhite)
 		a.log.Emit("", ColorDefault)
-		return nil
+		return a.refuse("手机停在 loader 模式，槽位没有切换（loader 的 fastboot 不支持 set_active）。按上面四步操作。")
 	}
 	a.log.Note("当前在安卓 bootloader，把活动槽位切到 a 并重启")
 	o := a.runCommand("fastboot", a.fastbootArgs("set_active", "a")...)
@@ -225,34 +225,34 @@ func (a *App) stepFastFlash() error {
 		if _, e2 := os.Stat(alt); e2 == nil {
 			img = alt
 		} else {
-			a.log.Err("找不到预置镜像：" + img)
 			a.log.Note("包可能没解压完整。快速通道需要 boot-ios-known-good.img（22.5 MB）。")
-			return nil
+			return a.refuse("找不到预置镜像：%s", img)
 		}
 	}
 	// 大小与内容都要对得上，预置镜像被截断的话刷进去就是一块砖
-	st, _ := os.Stat(img)
+	st, statErr := os.Stat(img)
+	if statErr != nil {
+		return a.refuse("读不到预置镜像信息：%s", fmtErr(statErr))
+	}
 	if st.Size() < 1<<20 {
-		a.log.Err(fmt.Sprintf("预置镜像只有 %d 字节，明显不对（应约 22.5 MB），拒绝刷写。", st.Size()))
-		return nil
+		return a.refuse("预置镜像只有 %d 字节，明显不对（应约 22.5 MB），拒绝刷写。", st.Size())
 	}
 	imgHash, _ := sha256Lower(img)
 	if !a.testAdbDevice() {
-		a.log.Err("没检测到 Android 设备。这一步要在 Android 里做：插线、开 USB 调试、root 授权。")
-		return nil
+		return a.refuse("没检测到 Android 设备。这一步要在 Android 里做：插线、开 USB 调试、root 授权。")
 	}
 	s := a.getDeviceState()
-	if !s.Root { a.log.Err("需要 root：KernelSU 要在手机上给 adb shell 授权。"); return nil }
+	if !s.Root {
+		return a.refuse("需要 root：KernelSU 要在手机上给 adb shell 授权。")
+	}
 	devName := a.invokeAdb("getprop ro.product.device", false, true)
 	if devName != "annibale" {
-		a.log.Err("这台设备是 " + devName + "，不是 K90（annibale）。预置镜像只适配 K90，拒绝刷写。")
-		return nil
+		return a.refuse("这台设备是 %s，不是 K90（annibale）。预置镜像只适配 K90，拒绝刷写。", devName)
 	}
 	ls := a.invokeAdb("ls /dev/block/by-name", true, true)
 	if !strings.Contains(ls, "darwin") || !strings.Contains(ls, "darwin_var") {
-		a.log.Err("darwin / darwin_var 分区不存在——手机已经被官方包重新分区或从未部署。")
 		a.log.Note("快速通道只救「boot 槽被覆盖」的情况。要重新部署请跑「完整部署」。")
-		return nil
+		return a.refuse("darwin / darwin_var 分区不存在——手机已经被官方包重新分区或从未部署。")
 	}
 	a.log.Ok("darwin / darwin_var 分区在——iOS 系统盘数据完好")
 	slot := a.invokeAdb("getprop ro.boot.slot_suffix", false, true)

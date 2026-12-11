@@ -439,5 +439,10 @@ func (a *App) showHealthReport() error {
 		a.log.Err("[ 不能部署 ]  存在阻断性问题（见上）。")
 	}
 	a.log.Emit("", ColorDefault)
+	// 这里刻意返回 nil，是本文件唯一的例外，理由：
+	// 这是一个「体检报告」命令，它的职责是把结论说清楚，而不是执行某个动作。
+	// 结论是「不能部署」也算报告成功 —— 真正的阻断由 startInstall 自己那几条
+	// 检查负责，那里会返回具体错误。若这里也返回 error，
+	// startInstall 会被一条笼统的错误提前打断，反而丢失「到底哪一项不合格」。
 	return nil
 }
