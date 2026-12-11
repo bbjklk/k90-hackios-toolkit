@@ -35,6 +35,13 @@ type DeployState struct {
 	Note string `json:"note,omitempty"`
 	// Finished 整条流水线是否跑完
 	Finished bool `json:"finished"`
+	// VarGiB 用户选定的数据盘容量（GiB）。0 表示这次部署没记录过。
+	//
+	// 必须记下来：续接时「确认数据盘容量」节点会被跳过，
+	// 而分区规划可能因为 plan.json 丢失需要重新探测 ——
+	// 那时如果拿不到这个值，就会退回上游默认（104 GiB），
+	// 和用户当初选的完全不是一回事。
+	VarGiB int `json:"varGiB,omitempty"`
 }
 
 func (a *App) deployStatePath() string {

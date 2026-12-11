@@ -1105,6 +1105,21 @@ func fileSize(p string) int64 {
 	return st.Size()
 }
 
+// applyCarveChoice 记录用户选定的数据盘容量，并同步写进断点。
+//
+// 为什么一定要写进断点：续接时「确认数据盘容量」节点会被跳过，
+// 而分区规划在 plan.json 丢失时会重新探测一次。那时若拿不到这个值，
+// 就会退回上游默认（v0.2.6 是 104 GiB），和用户当初选的完全不是一回事。
+func (a *App) applyCarveChoice(varGiB int) {
+	a.cfg.Carve.RootGiB = 16
+	a.cfg.Carve.VarGiB = varGiB
+	a.cfg.CarveChosen = true
+	if a.deployState != nil && a.deployState.VarGiB != varGiB {
+		a.deployState.VarGiB = varGiB
+		a.saveDeployState(a.deployState)
+	}
+}
+
 // askCarveSize 在分区规划前确认数据盘容量。
 //
 // 数据盘越大，安卓那边被切走的空间越多。上游 v0.2.6 的 carve 工具默认给 104 GiB，
@@ -1112,8 +1127,7 @@ func fileSize(p string) int64 {
 // 多留几十 GiB。命令行 --var-gib N 可以跳过询问。
 func (a *App) askCarveSize() error {
 	if a.cfg.VarGiBOverride > 0 {
-		a.cfg.Carve.RootGiB = 16
-		a.cfg.Carve.VarGiB = a.cfg.VarGiBOverride
+		a.applyCarveChoice(a.cfg.VarGiBOverride)
 		a.log.Ok(fmt.Sprintf("数据盘按命令行参数指定：%d GiB（系统盘 %d GiB）", a.cfg.Carve.VarGiB, a.cfg.Carve.RootGiB))
 		return nil
 	}
@@ -1121,7 +1135,7 @@ func (a *App) askCarveSize() error {
 	detected := a.getCarveLayout()
 	a.log.Emit("", ColorDefault)
 	a.log.Step("数据盘给多大")
-	a.log.Note(fmt.Sprintf("上游 v0.2.6 默认给 %d GiB。数据盘越大，安卓那边被切走的空间就越多。", detected.VarGiB))
+	a.log.Note(fmt.Sprintf("上游 %s 默认给 %d GiB。数据盘越大，安卓那边被切走的空间就越多。", a.cfg.Release.Ver, detected.VarGiB))
 	a.log.Note("推荐 32 GiB：iOS 日常够用，安卓那边还能多留几十 GiB。")
 	a.log.Note("范围 16 ~ 200 GiB，直接回车用推荐的 32。")
 
@@ -1149,8 +1163,7 @@ func (a *App) askCarveSize() error {
 		return errAborted
 	}
 
-	a.cfg.Carve.RootGiB = 16
-	a.cfg.Carve.VarGiB = chosen
+	a.applyCarveChoice(chosen)
 	a.log.Emit("", ColorDefault)
 	a.log.Ok(fmt.Sprintf("本次规划：系统盘 %d GiB + 数据盘 %d GiB（安卓侧共被切走约 %d GiB）",
 		a.cfg.Carve.RootGiB, a.cfg.Carve.VarGiB, a.cfg.Carve.RootGiB+a.cfg.Carve.VarGiB))
@@ -1192,6 +1205,14 @@ func (a *App) startInstall(ctx context.Context) error {
 		a.log.Warn(fmt.Sprintf("检测到未完成的部署：已完成 %d 步，最后一步「%s」，将从断点继续。", len(st.Done), last))
 		if st.Failed != "" {
 			a.log.Note("上次失败在「" + st.Failed + "」：" + st.Note + "，这一步会重试")
+		}
+		// 续接时「确认数据盘容量」节点会被跳过，容量只能从断点里恢复。
+		// 少了这一步，分区规划万一需要重算就会退回上游默认值（104 GiB），
+		// 和用户当初选的容量不是一回事。
+		if st.VarGiB > 0 {
+			a.applyCarveChoice(st.VarGiB)
+			a.log.Note(fmt.Sprintf("沿用上次选定的数据盘容量：%d GiB（系统盘 %d GiB）",
+				a.cfg.Carve.VarGiB, a.cfg.Carve.RootGiB))
 		}
 		a.log.Note("想从头开始：点「放弃断点」按钮，或删掉 " + a.deployStatePath())
 	} else {

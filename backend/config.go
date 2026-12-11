@@ -158,6 +158,12 @@ type Config struct {
 	RelDir     string
 	Release    Release
 	Carve      CarveLayout
+	// CarveChosen 表示 Carve 里的容量是「用户明确选定的」，而不是上游默认值。
+	//
+	// 为什么需要这个标记：DefaultCarve 是 16+32，用户也完全可能就选 32，
+	// 光看数值分不出「没选过」和「选了 32」。而 stepPlan 需要在
+	// 「跟着上游默认走」和「用用户选的」之间做选择，必须有明确信号。
+	CarveChosen  bool
 	SkipDownload bool
 	BackupFull   bool
 	DryRun       bool

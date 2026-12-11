@@ -42,10 +42,39 @@ var (
 	reDmNode      = regexp.MustCompile(`/dev/block/(dm-\d+)`)
 )
 
+// pickCarveLayout 决定本次分区规划实际使用的容量。
+//
+// detected 是从上游 carve 工具探测出来的默认布局；chosen/hasChoice 是用户
+// 显式选定的容量（交互输入或 --var-gib）。
+//
+// 抽成纯函数是为了能测：这个 bug 的成因就是「用户的选择被无条件覆盖」，
+// 而原来这段判断埋在需要真机的 stepPlan 里，没有任何测试能碰到它。
+// 返回第二个值表示「确实覆盖了上游默认」，供日志决定要不要提示。
+func pickCarveLayout(detected CarveLayout, chosen int, hasChoice bool) (CarveLayout, bool) {
+	out := detected
+	if hasChoice && chosen > 0 {
+		out.VarGiB = chosen
+	}
+	return out, out.VarGiB != detected.VarGiB
+}
+
 // stepPlan 等价 Step-Plan
 func (a *App) stepPlan() (*Plan, error) {
 	tool := filepath.Join(a.cfg.RelDir, "hackios-xnu-kernel", "tools", "userdata-dual-carve.py")
-	carve := a.getCarveLayout()
+	// 先拿上游默认布局（RootGiB/VarGiB/HasNvram 都从 release 的 carve 工具里读，
+	// 不写死常量，上游改默认值能跟上）。
+	detected := a.getCarveLayout()
+	// 但用户显式选过的容量优先级更高。
+	//
+	// 这里原来是无条件 a.cfg.Carve = carve，等于把 askCarveSize / --var-gib
+	// 的结果整个覆盖掉：用户输 32 GiB，实际仍按上游默认（v0.2.6 是 104 GiB）分区，
+	// 安卓那边白白多被切走 70+ GiB，而且日志前后自相矛盾。
+	// RootGiB 保持上游默认不动 —— 系统盘固定 16 GiB 是这条链路的既定前提。
+	carve, overrode := pickCarveLayout(detected, a.cfg.Carve.VarGiB, a.cfg.CarveChosen)
+	if overrode {
+		a.log.Note(fmt.Sprintf("按你选定的容量规划：数据盘 %d GiB（上游默认 %d GiB 已忽略）",
+			carve.VarGiB, detected.VarGiB))
+	}
 	a.cfg.Carve = carve
 	a.log.Note(fmt.Sprintf("布局：darwin %d GiB + darwin_var %d GiB%s", carve.RootGiB, carve.VarGiB,
 		map[bool]string{true: " + darwin_nvram", false: ""}[carve.HasNvram]))
