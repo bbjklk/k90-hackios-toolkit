@@ -54,24 +54,103 @@ function tone(color) {
   return LOG_TONE[currentTheme()][color.toUpperCase()] || color;
 }
 
-function appendLog(entry) {
-  const div = document.createElement('div');
-  div.className = 'log-row';
-  div.textContent = entry.text != null ? entry.text : '';
-  // 记住后端原始色，切换外观时好重新着色
-  div.dataset.color = entry.color || '';
-  const c = tone(entry.color);
-  if (c) div.style.color = c;
-  logEl.appendChild(div);
-  // 前端也要做上限：后端只管历史数组，DOM 无限追加会把内存吃上去
-  while (logEl.childElementCount > 3000) {
-    logEl.removeChild(logEl.firstElementChild);
-  }
+const searchLog = document.getElementById('log-search');
+const levelLog = document.getElementById('log-level');
+const copyLog = document.getElementById('log-copy');
+const logCount = document.getElementById('log-count');
+let visibleLogs = 0, copyTimer, clearedHistory = false;
+const clock = new Intl.DateTimeFormat('zh-CN', {timeStyle:'medium', hour12:false});
+function matchLog(row) {
+  row.hidden = !!(levelLog.value && levelLog.value !== row.dataset.level) ||
+    !row.dataset.raw.toLowerCase().includes(searchLog.value.trim().toLowerCase());
+  if (!row.hidden) visibleLogs++;
+}
+function updateLogs() {
+  const total = logEl.childElementCount;
+  logCount.textContent = `${visibleLogs} / ${total}`;
+  copyLog.disabled = !visibleLogs;
+  if (visibleLogs) delete logEl.dataset.empty;
+  else logEl.dataset.empty = total ? '没有匹配的日志' : '暂无日志 · 任务开始后将在这里显示';
   if (followLog) logEl.scrollTop = logEl.scrollHeight;
+}
+function filterLogs() {
+  visibleLogs = 0;
+  logEl.querySelectorAll('.log-row').forEach(matchLog);
+  updateLogs();
+}
+searchLog.addEventListener('input', filterLogs);
+levelLog.addEventListener('change', filterLogs);
+copyLog.addEventListener('click', async () => {
+  const text = Array.from(logEl.querySelectorAll('.log-row:not([hidden])'), r => r.dataset.raw).join('\n');
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else if (window.runtime?.ClipboardSetText) {
+      if (await window.runtime.ClipboardSetText(text) === false) throw Error();
+    } else throw Error();
+    copyLog.textContent = '已复制';
+  } catch { copyLog.textContent = '复制失败'; }
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyLog.textContent = '复制结果'; }, 1600);
+});
+function makeLogRow(entry, history) {
+  const raw = String(entry.text ?? '');
+  const prefix = raw.match(/^\s*(\[OK\]|\[!!\]|\[XX\]|>>)\s*/);
+  const level = ({'[OK]':'OK','[!!]':'WARN','[XX]':'ERROR','>>':'STEP'})[prefix?.[1]] ||
+    (entry.color?.toUpperCase() === '#F06E6E' ? 'ERROR' : 'INFO');
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  Object.assign(row.dataset, { raw, level, color:entry.color || '' });
+  row.style.color = tone(entry.color);
+  const stamp = document.createElement('time'), tag = document.createElement('b'), msg = document.createElement('span');
+  stamp.textContent = history ? '历史' : clock.format(new Date());
+  tag.textContent = level;
+  msg.textContent = raw.slice(prefix?.[0].length || 0);
+  row.append(stamp, tag, msg);
+  matchLog(row);
+  return row;
+}
+function trimLogs() {
+  while (logEl.childElementCount > 3000) {
+    if (!logEl.firstElementChild.hidden) visibleLogs--;
+    logEl.firstElementChild.remove();
+  }
+  updateLogs();
+}
+function appendLog(entry) {
+  logEl.appendChild(makeLogRow(entry, false));
+  trimLogs();
+}
+
+const pollErrors = new Map();
+async function callBackend(name, ...args) {
+  try {
+    if (typeof App.raw?.[name] !== 'function') throw new Error('API unavailable');
+    const result = await App.call(name, ...args);
+    pollErrors.delete(name);
+    return result;
+  } catch (err) {
+    const polling = name === 'GetDeviceInfo' || name === 'GateActive' || name === 'IsBusy';
+    const now = Date.now();
+    if (!polling || !pollErrors.has(name) || now - pollErrors.get(name) >= 30000) {
+      if (polling) pollErrors.set(name, now);
+      console.error('[backend]', name, err);
+      const msg = document.documentElement.lang === 'en' ? 'Backend call failed' : '后端调用失败';
+      appendLog({ text: `${msg}: ${name} — ${String(err?.message || err).slice(0, 300)}`, color: '#F06E6E' });
+    }
+    if (name.startsWith('Run')) throw err;
+    return null;
+  }
 }
 
 App.on('log', appendLog);
-App.on('log-clear', () => { logEl.innerHTML = ''; });
+App.on('log-clear', () => {
+  clearedHistory = true;
+  logEl.replaceChildren();
+  searchLog.value = levelLog.value = '';
+  followLog = true;
+  btnFollow.classList.remove('show');
+  filterLogs();
+});
 
 // 用户手动往上翻时暂停跟随，滚回底部自动恢复
 logEl.addEventListener('scroll', () => {
@@ -100,7 +179,51 @@ App.on('progress', (p) => {
 });
 
 // ---------- 任务状态 ----------
+let pendingRun = null;
+const lastClick = new Map();
+
+// 仅在派发成功却缺少启动事件时重查，不重发任务。
+async function checkPendingRun() {
+  const request = pendingRun;
+  if (!request?.dispatched || request.checking) return;
+  request.checking = true;
+  try {
+    const active = await callBackend('IsBusy');
+    if (pendingRun === request && active === false) {
+      pendingRun = null;
+      setButtonsEnabled(true);
+    }
+  } finally {
+    request.checking = false;
+  }
+}
+setInterval(checkPendingRun, 2000);
+const REPEAT_GUARD_MS = 400;
+
+async function requestRun(action) {
+  if (busy || pendingRun) return;
+  const now = performance.now();
+  // 短任务可能在双击的第二下之前就已结束。
+  if (now - (lastClick.get(action) ?? -Infinity) < REPEAT_GUARD_MS) return;
+  lastClick.set(action, now);
+  const request = { dispatched: false, checking: false };
+  pendingRun = request;
+  setButtonsEnabled(false);
+  try {
+    await callBackend(action);
+  } catch {
+    if (pendingRun !== request) return;
+    pendingRun = null;
+    setButtonsEnabled(true);
+    return;
+  }
+  if (pendingRun !== request) return;
+  request.dispatched = true;
+  await checkPendingRun();
+}
+
 App.on('task:start', (d) => {
+  pendingRun = null;
   busy = true;
   setButtonsEnabled(false);
   statusDot.classList.remove('err');
@@ -111,6 +234,7 @@ App.on('task:start', (d) => {
 App.on('device-refresh', () => pollDevice());
 
 App.on('task:done', (d) => {
+  pendingRun = null;
   busy = false;
   setButtonsEnabled(true);
   statusDot.classList.remove('busy');
@@ -146,7 +270,8 @@ App.on('ask:clear', () => {
 
 // 启动后主动问一次后端：万一 ask 事件错过，这里能把输入条补回来
 function syncGate() {
-  App.call('GateActive').then(active => {
+  callBackend('GateActive').then(active => {
+    if (active == null) return;
     if (active && !askBar.classList.contains('show')) {
       askBar.classList.add('show');
       if (!askPrompt.textContent) askPrompt.textContent = '请输入：';
@@ -159,14 +284,14 @@ function syncGate() {
 
 function submitAsk() {
   const v = askInput.value;
-  App.call('SubmitInput', v);
+  callBackend('SubmitInput', v);
 }
 askInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); submitAsk(); }
 });
 document.getElementById('ask-submit').addEventListener('click', submitAsk);
 document.getElementById('ask-abort').addEventListener('click', () => {
-  App.call('AbortTask');
+  callBackend('AbortTask');
 });
 
 // ---------- 按钮绑定 ----------
@@ -174,17 +299,16 @@ document.querySelectorAll('.btn[data-action]').forEach(btn => {
   btn.addEventListener('click', () => {
     const action = btn.dataset.action;
     if (action.startsWith('Run')) {
-      if (busy) return;
-      App.call(action);
+      requestRun(action);
     } else if (action === 'openWorkDir') {
-      App.call('GetWorkDir').then(p => { if (p) App.call('OpenPath', p); });
+      callBackend('GetWorkDir').then(p => { if (p) callBackend('OpenPath', p); });
     } else if (action === 'openRepo') {
-      App.call('OpenPath', 'https://github.com/iola1999/hackios-redmi-k90-annibale');
+      callBackend('OpenPath', 'https://github.com/iola1999/hackios-redmi-k90-annibale');
     }
   });
 });
 
-document.getElementById('btn-clear').addEventListener('click', () => App.call('ClearLog'));
+document.getElementById('btn-clear').addEventListener('click', () => callBackend('ClearLog'));
 document.getElementById('btn-refresh').addEventListener('click', pollDevice);
 
 // ---------- 窗口控制（无边框窗口的红绿灯） ----------
@@ -239,57 +363,43 @@ document.querySelectorAll('.ts-btn').forEach(b => {
 });
 
 // ---------- 设备状态轮询 ----------
-const devMap = {
-  state: 'dev-state', model: 'dev-model', os: 'dev-os', slot: 'dev-slot',
-  root: 'dev-root', vb: 'dev-vb', batt: 'dev-batt'
-};
-// 状态文字走 i18n.js 的 tState，切换语言后不会被轮询覆盖回中文
-  const stateText = { get: (k) => (typeof tState === 'function' ? tState(k, k) : k) };
-function cls(el, key, val) {
-  el.className = '';
-  if (key === 'state') {
-    if (val === 'ok') el.className = 'ok';
-    else if (val === 'fastboot' || val === 'recovery') el.className = 'warn';
-    else if (val === 'no-adb' || val === 'error') el.className = 'err';
-  } else if (key === 'root') {
-    el.className = val === 'yes' ? 'ok' : 'warn';
-  } else if (key === 'vb') {
-    if (val === 'orange') el.className = 'ok';
-    else if (val && val !== '?') el.className = 'warn';
-  } else if (key === 'batt') {
-    const n = parseInt(val, 10);
-    if (!isNaN(n)) el.className = n < 25 ? 'warn' : '';
-  }
+let deviceSnapshot, deviceSeq = 0;
+function renderDevice(info) {
+  const en = document.documentElement.lang === 'en';
+  const state = info.state || 'offline';
+  const el = key => document.getElementById('dev-' + key);
+  const details = ['ok','fastboot','recovery'].includes(state);
+  const badge = el('state');
+  badge.textContent = tState(state, state);
+  badge.className = state === 'ok' ? 'ok' : ['error','no-adb'].includes(state) ? 'err' : state === 'offline' ? '' : 'warn';
+  el('model').textContent = details ? info.model || '' : '';
+  document.querySelector('.devfields').hidden = !details;
+  el('os').textContent = info.os || '—';
+  el('slot').textContent = String(info.slot || '—').replace(/^_/, '').toUpperCase();
+  el('vb').textContent = info.vb || '—';
+  el('root').textContent = info.root === 'yes' ? (en ? 'Available' : '已获取') : info.root ? (en ? 'Unavailable' : '不可用') : '—';
+  const n = parseInt(info.batt, 10);
+  const battery = el('batt');
+  battery.textContent = details && n >= 0 && n <= 100 ? n + '%' : '';
+  battery.style.setProperty('--level', battery.textContent || '0%');
+  battery.classList.toggle('warn', n < 25);
+  const foot = document.getElementById('devfoot');
+  const hints = en ? {offline:'Connect a device via USB.', unauthorized:'Allow USB debugging on the phone.', multi:'Connect only one device.',error:'Unable to read device information. Retrying…','no-adb':'ADB unavailable.'} : {offline:'请通过 USB 连接设备',unauthorized:'请在手机上允许 USB 调试',multi:'请只连接一台设备',error:'暂时无法读取设备信息，正在重试…','no-adb':'ADB 不可用，请检查运行环境'};
+  foot.classList.toggle('warn', !!info.other || !!hints[state] && state !== 'offline');
+  foot.textContent = info.other ? (en ? 'Not annibale: ' : '设备不是 annibale：') + info.other : hints[state] || (state === 'ok' ? [info.sn, (en ? 'Updated ' : '刷新于 ') + info.updated].filter(Boolean).join(' · ') : '');
 }
-function pollDevice() {
-  App.call('GetDeviceInfo').then(info => {
-    if (!info) return;
-    for (const [k, id] of Object.entries(devMap)) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      let v = info[k];
-      if (k === 'state') v = stateText.get(v) || v || (typeof tState === 'function' ? tState('offline') : '离线');
-      if (k === 'root') v = v === 'yes' ? '已获取' : (v ? '拿不到' : '-');
-      if (k === 'slot' && v) v = v.replace('_', '');
-      el.textContent = v || '-';
-      cls(el, k, info[k]);
-    }
-    const foot = document.getElementById('devfoot');
-    foot.classList.remove('warn');
-    if (info.other) {
-      foot.textContent = '  注意：这台不是 annibale（' + info.other + '）';
-      foot.classList.add('warn');
-    } else if (info.state === 'unauthorized') {
-      foot.textContent = '  手机上点「允许 USB 调试」，勾选一律允许';
-      foot.classList.add('warn');
-    } else if (info.state === 'ok' && info.sn) {
-      foot.textContent = '  ' + info.sn + ' · 刷新于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
-    }
-  });
+async function pollDevice() {
+  const seq = ++deviceSeq;
+  const info = await callBackend('GetDeviceInfo');
+  if (seq !== deviceSeq) return;
+  deviceSnapshot = { ...(info || {state:'error'}), updated:new Date().toLocaleTimeString('zh-CN',{hour12:false}) };
+  renderDevice(deviceSnapshot);
 }
+new MutationObserver(() => { if (deviceSnapshot) renderDevice(deviceSnapshot); })
+  .observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
 
 // ---------- 初始信息 ----------
-App.call('GetInfo').then(info => {
+callBackend('GetInfo').then(info => {
   if (!info) return;
   document.getElementById('version').textContent = 'REDMI K90 · annibale · ' + (info.version || '');
   document.getElementById('workdir').textContent = info.workdir || '';
@@ -298,8 +408,12 @@ App.call('GetInfo').then(info => {
 });
 
 // 加载历史日志
-App.call('GetHistory').then(hist => {
-  if (Array.isArray(hist)) hist.forEach(appendLog);
+callBackend('GetHistory').then(hist => {
+  if (!Array.isArray(hist) || clearedHistory) return;
+  const fragment = document.createDocumentFragment();
+  hist.slice(-3000).forEach(entry => fragment.appendChild(makeLogRow(entry, true)));
+  logEl.prepend(fragment);
+  trimLogs();
 });
 
 pollDevice();
@@ -312,10 +426,10 @@ if (typeof initLangSwitch === 'function') initLangSwitch();
 // 启动时查一次部署断点：有断点就给「续接」按钮加个高亮点，让人知道能接着跑
 (function initResumeBadge() {
   if (!App || typeof App.call !== 'function') return;
-  App.call('GetPendingDeploy').then((info) => {
+  callBackend('GetPendingDeploy').then((info) => {
     const btn = document.getElementById('btn-resume');
     if (!btn || !info || !info.exists) return;
     btn.classList.add('has-pending');
     btn.title = '上次部署停在「' + (info.lastDone || '未知') + '」，已完成 ' + info.doneCount + ' 步';
-  }).catch(() => {});
+  });
 })();

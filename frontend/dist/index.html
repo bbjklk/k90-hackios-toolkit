@@ -178,6 +178,21 @@
 
       <!-- 内容区：日志 + 进度 + 确认闸门 + 设备状态 -->
       <main class="main">
+        <section id="devbar" class="devbar">
+          <div class="devline">
+            <svg class="ico"><use href="#i-phone"/></svg>
+            <strong id="dev-model"></strong>
+            <span id="dev-state" role="status">—</span>
+            <span id="dev-batt"></span>
+          </div>
+          <div class="devfields">
+          <div class="dev-item"><label data-i18n="dev.os">系统</label><span id="dev-os">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.slot">槽位</label><span id="dev-slot">-</span></div>
+          <div class="dev-item"><label>Root</label><span id="dev-root">-</span></div>
+          <div class="dev-item"><label data-i18n="dev.vb">引导</label><span id="dev-vb">-</span></div>
+          </div>
+          <div id="devfoot" class="devfoot"></div>
+        </section>
         <div class="main-head">
           <div class="main-title">
             <svg class="ico"><use href="#i-terminal"/></svg>
@@ -194,7 +209,13 @@
           </div>
         </div>
 
-        <div class="log" id="log"></div>
+        <div class="log-tools">
+          <input id="log-search" type="search" placeholder="搜索日志…" aria-label="搜索日志">
+          <select id="log-level" aria-label="日志类型"><option value="">全部类型</option><option>INFO</option><option>STEP</option><option>OK</option><option>WARN</option><option>ERROR</option></select>
+          <span id="log-count">0 / 0</span>
+          <button class="chip-btn always" id="log-copy" disabled>复制结果</button>
+        </div>
+        <div class="log" id="log" data-empty="暂无日志 · 任务开始后将在这里显示" tabindex="0"></div>
 
         <!-- 进度条 -->
         <div class="progress-wrap" id="progress-wrap">
@@ -211,17 +232,6 @@
           <button class="ask-abort" id="ask-abort" data-i18n="ask.abort">中止</button>
         </div>
 
-        <!-- 设备状态卡片 -->
-        <div class="devbar" id="devbar">
-          <div class="dev-item"><label data-i18n="dev.conn">连接</label><span id="dev-state" data-i18n="dev.offline">离线</span></div>
-          <div class="dev-item"><label data-i18n="dev.model">型号</label><span id="dev-model">-</span></div>
-          <div class="dev-item"><label data-i18n="dev.os">系统</label><span id="dev-os">-</span></div>
-          <div class="dev-item"><label data-i18n="dev.slot">槽位</label><span id="dev-slot">-</span></div>
-          <div class="dev-item"><label>Root</label><span id="dev-root">-</span></div>
-          <div class="dev-item"><label data-i18n="dev.vb">引导</label><span id="dev-vb">-</span></div>
-          <div class="dev-item"><label data-i18n="dev.batt">电量</label><span id="dev-batt">-</span></div>
-        </div>
-        <div class="devfoot" id="devfoot" data-i18n="devfoot">连接状态每 3 秒自动刷新</div>
       </main>
     </div>
   </div>

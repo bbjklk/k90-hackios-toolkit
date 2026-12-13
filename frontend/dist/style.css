@@ -75,8 +75,8 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
           "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
   --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, "Cascadia Mono", "Courier New", monospace;
-  --r-card: 10px;
-  --r-ctl: 7px;
+  /* 31 logical units at the default WebView scale. */
+  --radius: 31px;
 }
 
 :root[data-theme="dark"] {
@@ -120,7 +120,7 @@
   --primary-bg: rgba(255, 255, 255, .065);
   --primary-ring: rgba(255, 255, 255, .075);
   --primary-shadow: none;
-  --term:       #131315;
+  --term:       #17171A;
   --term-border: rgba(0, 0, 0, .55);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .035);
   --shadow-term: 0 1px 2px rgba(0, 0, 0, .30), inset 0 1px 0 rgba(255, 255, 255, .035);
@@ -147,7 +147,7 @@ body {
   cursor: default;
 }
 button { font-family: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius); }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ico { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: currentColor;
        stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -187,12 +187,12 @@ button { font-family: inherit; color: inherit; }
 /* 外观切换（红绿灯右侧的分段控件） */
 .theme-switch {
   display: flex; align-items: center; gap: 2px; padding: 2px;
-  border-radius: 8px; background: var(--ctl);
+  border-radius: var(--radius); background: var(--ctl);
   box-shadow: inset 0 0 0 1px var(--line);
   --wails-draggable: no-drag;
 }
 .ts-btn {
-  width: 26px; height: 22px; border: none; border-radius: 6px; padding: 0;
+  width: 26px; height: 22px; border: none; border-radius: var(--radius); padding: 0;
   background: transparent; color: var(--text-3);
   display: flex; align-items: center; justify-content: center;
   cursor: default; transition: background .12s, color .12s;
@@ -212,7 +212,7 @@ button { font-family: inherit; color: inherit; }
   pointer-events: none;
 }
 .tb-title .app-glyph {
-  width: 18px; height: 18px; border-radius: 5px;
+  width: 18px; height: 18px; border-radius: var(--radius);
   background: var(--glyph-bg);
   box-shadow: inset 0 0 0 1px var(--glyph-ring);
   display: flex; align-items: center; justify-content: center;
@@ -221,7 +221,7 @@ button { font-family: inherit; color: inherit; }
 .badge {
   font-size: 10px; font-weight: 600; color: var(--text-3);
   border: 1px solid var(--line-2); background: transparent;
-  border-radius: 5px; padding: 1px 5px; letter-spacing: .4px;
+  border-radius: var(--radius); padding: 1px 5px; letter-spacing: .4px;
 }
 .tb-right { margin-left: auto; display: flex; align-items: center; gap: 10px; --wails-draggable: no-drag; }
 .workdir {
@@ -230,7 +230,7 @@ button { font-family: inherit; color: inherit; }
   font-family: var(--mono);
 }
 .tb-btn {
-  width: 28px; height: 28px; border-radius: var(--r-ctl);
+  width: 28px; height: 28px; border-radius: var(--radius);
   border: 1px solid var(--line); background: var(--ctl);
   display: flex; align-items: center; justify-content: center;
   cursor: default; transition: background .12s;
@@ -252,7 +252,7 @@ button { font-family: inherit; color: inherit; }
   border-right: 1px solid var(--side-border);
   box-shadow: inset -1px 0 0 var(--side-hair);
 }
-.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 6px; }
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 12px 8px; }
 .side section { margin-bottom: 14px; }
 .side section:last-child { margin-bottom: 4px; }
 .section-title {
@@ -264,10 +264,10 @@ button { font-family: inherit; color: inherit; }
 .btn {
   width: 100%; display: flex; align-items: center; gap: 9px;
   min-height: 28px; padding: 5px 9px; margin-bottom: 1px;
-  border: none; border-radius: var(--r-ctl);
+  border: none; border-radius: var(--radius);
   background: transparent; color: var(--ink-soft);
   font-size: 12.5px; font-weight: 500; text-align: left; line-height: 1.3;
-  cursor: default; transition: background .12s, color .12s, transform .06s;
+  cursor: default; transition: background .12s, color .12s, transform .12s;
 }
 .btn .ico { color: var(--text-3); transition: color .12s; }
 .btn .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -317,16 +317,16 @@ button { font-family: inherit; color: inherit; }
 /* ───────── 内容区 ───────── */
 .main {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
-  padding: 14px 16px 12px;
+  padding: 16px 16px 12px;
   background: var(--win);
 }
-.main-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.main-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .main-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .main-title .ico { color: var(--text-3); }
 .main-title .sub { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 4px; }
 .main-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .chip-btn {
-  height: 24px; padding: 0 9px; border-radius: 6px;
+  height: 24px; padding: 0 9px; border-radius: var(--radius);
   border: 1px solid var(--line); background: var(--ctl);
   color: var(--text-2); font-size: 11.5px; cursor: default;
   display: none; align-items: center; gap: 5px; transition: background .12s, color .12s;
@@ -337,14 +337,19 @@ button { font-family: inherit; color: inherit; }
 .chip-btn:active { background: var(--ctl-p); }
 .chip-btn .ico { width: 12px; height: 12px; flex: 0 0 12px; }
 
+/* Continuous corners on large surfaces; short controls stay semicircular. */
+@supports (corner-shape: superellipse(1.5)) {
+  .devbar, .log { corner-shape: superellipse(1.5); }
+}
+
 /* 终端日志卡片 */
 .log {
   flex: 1; min-height: 0; overflow-y: auto;
   background: var(--term);
   border: 1px solid var(--term-border);
-  border-radius: var(--r-card);
+  border-radius: var(--radius);
   box-shadow: var(--shadow-term);
-  padding: 12px 14px;
+  padding: 16px 20px;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.55;
@@ -353,10 +358,32 @@ button { font-family: inherit; color: inherit; }
   user-select: text;
   cursor: text;
 }
-.log-row { min-height: 1em; }
+ .log-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; font-size:12px; color:var(--text-2) }
+.log-tools input,.log-tools select { color:var(--ink); background:var(--term); border:1px solid var(--term-border); border-radius: var(--radius); padding:5px 9px; font:inherit; height:29px }
+.log-tools input { flex:1; min-width:95px; user-select:text }
+#log-copy { height:29px; white-space:nowrap }
+#log-copy:disabled { opacity:.55 }
+#log-count { font-variant-numeric:tabular-nums }
+.log[data-empty] { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px }
+.log[data-empty]::before { content:''; width:56px; height:56px; border:1.5px solid var(--line-2); border-radius:14px;
+  background:linear-gradient(var(--line-2),var(--line-2)) 11px 15px/34px 2px no-repeat,
+             linear-gradient(var(--line-2),var(--line-2)) 11px 24px/24px 2px no-repeat,
+             linear-gradient(var(--line-2),var(--line-2)) 11px 33px/29px 2px no-repeat }
+.log[data-empty]::after { content:attr(data-empty); color:var(--text-2); font-size:12.5px; text-align:center }
+.log-row:not([hidden]) { display:grid; grid-template-columns:8ch 6ch minmax(0,1fr); gap:10px; align-items:start; padding:3px 0; line-height:1.65; overflow-wrap:anywhere }
+.log-row:hover { background:var(--ctl-h) }
+.log-row time { font-size:11.5px; color:var(--text-2) }
+.log-row b { text-align:center; border-radius: var(--radius); font-size:11px; background:var(--ctl); background:color-mix(in srgb,currentColor 12%,transparent) }
+.log-row[data-level=INFO] b { color:var(--text-2) }
+.log-row[data-level=STEP] b { color:var(--blue) }
+.log-row[data-level=WARN] b { color:var(--warn-ink) }
+.log-row[data-level=ERROR] b { color:var(--red-ink) }
+.log-row span { min-width:0; color:var(--ink) }
+.log-row[data-level=INFO] span { color:inherit }
+@media(max-width:620px){.log-row:not([hidden]){gap:5px;font-size:12px}.log{padding:8px}}
 .log::-webkit-scrollbar, .side-scroll::-webkit-scrollbar { width: 9px; height: 9px; }
 .log::-webkit-scrollbar-thumb, .side-scroll::-webkit-scrollbar-thumb {
-  background: var(--thumb); border-radius: 5px;
+  background: var(--thumb); border-radius: var(--radius);
   border: 2px solid transparent; background-clip: padding-box;
 }
 .log::-webkit-scrollbar-thumb:hover, .side-scroll::-webkit-scrollbar-thumb:hover { background: var(--thumb-h); background-clip: padding-box; }
@@ -368,27 +395,27 @@ button { font-family: inherit; color: inherit; }
 .progress-label { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--text-2); margin-bottom: 6px; }
 .progress-label span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-label span:last-child { flex: 0 0 auto; font-family: var(--mono); color: var(--text-3); }
-.progress-track { height: 4px; background: var(--track); border-radius: 2px; overflow: hidden; }
+.progress-track { height: 4px; background: var(--track); border-radius: var(--radius); overflow: hidden; }
 .progress-bar {
   height: 100%; width: 0%;
   background: var(--blue);
-  border-radius: 2px; transition: width .25s ease;
+  border-radius: var(--radius); transition: width .25s ease;
 }
 .progress-bar.marquee { width: 35% !important; animation: marquee 1.2s linear infinite; }
 @keyframes marquee { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 
 /* 确认输入条（sheet 风格）：中性卡片 + 左侧细蓝条提示 */
 .ask-bar {
-  margin-top: 10px; display: none; align-items: center; gap: 9px;
+  margin-top: 12px; display: none; align-items: center; gap: 9px;
   position: relative; overflow: hidden;
   background: var(--card); border: 1px solid var(--ask-border);
-  border-radius: var(--r-card); padding: 9px 12px 9px 16px;
+  border-radius: var(--radius); padding: 9px 12px 9px 16px;
   box-shadow: var(--shadow-card);
 }
 .ask-bar.show { display: flex; }
 .ask-bar::before {
-  content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px;
-  border-radius: 0 2px 2px 0; background: var(--blue);
+  content: ""; position: absolute; left: 9px; top: 15px; bottom: 15px; width: 2px;
+  border-radius: var(--radius); background: var(--blue);
 }
 .ask-icon { color: var(--blue); display: flex; align-items: center; }
 .ask-icon .ico { width: 16px; height: 16px; flex: 0 0 16px; }
@@ -399,58 +426,51 @@ button { font-family: inherit; color: inherit; }
 .ask-bar input {
   flex: 1; min-width: 90px;
   background: var(--input-bg); border: 1px solid var(--line-2);
-  border-radius: 6px; color: var(--ink);
+  border-radius: var(--radius); color: var(--ink);
   padding: 6px 9px; font-size: 12px; outline: none; font-family: var(--mono);
   user-select: text; cursor: text;
 }
 .ask-bar input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .ask-submit {
   background: var(--blue-deep); color: #fff; border: none;
-  border-radius: 6px; padding: 7px 13px; cursor: default; font-size: 12px; font-weight: 500;
+  border-radius: var(--radius); padding: 7px 13px; cursor: default; font-size: 12px; font-weight: 500;
   transition: filter .12s;
 }
 .ask-submit:hover { filter: brightness(1.1); }
 .ask-submit:active { filter: brightness(.92); }
 .ask-abort {
   background: var(--ctl); color: var(--text-2); border: 1px solid var(--line);
-  border-radius: 6px; padding: 6px 10px; cursor: default; font-size: 12px;
+  border-radius: var(--radius); padding: 6px 10px; cursor: default; font-size: 12px;
   transition: background .12s, color .12s;
 }
 .ask-abort:hover { background: var(--red-tint); color: var(--red-ink); }
 
-/* 设备状态卡片组：数值统一中性色，状态用 6px 圆点表达 */
-.devbar {
-  margin-top: 10px; display: grid; gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
-}
-.dev-item {
-  background: var(--card); border: 1px solid var(--card-border);
-  border-radius: var(--r-card); box-shadow: var(--shadow-card);
-  padding: 8px 10px 9px; min-width: 0;
-}
-.dev-item label {
-  display: block; font-size: 10px; font-weight: 600; letter-spacing: .4px;
-  color: var(--text-3); margin-bottom: 4px;
-}
-.dev-item span {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 12.5px; font-weight: 600; color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.dev-item span::before {
-  content: ""; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%;
-  background: var(--dot-idle);
-}
-.dev-item span.ok::before { background: var(--green); }
-.dev-item span.warn::before { background: var(--yellow); }
-.dev-item span.err::before { background: var(--red); }
-.devfoot { margin-top: 7px; font-size: 10.5px; color: var(--text-3); min-height: 15px; }
-.devfoot.warn { color: var(--warn-ink); }
+/* 顶部设备概览 */
+.devbar { background:var(--card); border:1px solid var(--card-border); border-radius: var(--radius); padding:16px 20px; margin-bottom:16px; box-shadow:var(--shadow-card); color:var(--ink) }
+.devline,.devfields,.dev-item { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.devline .ico { color:var(--blue); width:19px; height:19px }
+#dev-model { font-size:15px; font-weight:600; overflow-wrap:anywhere }
+#dev-state { --signal:var(--dot-idle); font-size:12px; padding:3px 9px; border-radius: var(--radius); background:var(--ctl); background:color-mix(in srgb,var(--signal) 15%,transparent) }
+#dev-state::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--signal); margin-right:6px }
+#dev-state.ok { --signal:var(--green) }
+#dev-state.warn { --signal:var(--yellow) }
+#dev-state.err { --signal:var(--red) }
+#dev-batt { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; font-variant-numeric:tabular-nums; position:relative; --charge:var(--green) }
+#dev-batt.warn { --charge:var(--red) }
+#dev-batt::before { content:''; width:23px; height:12px; box-sizing:border-box; padding:1px; border:1px solid var(--text-2); border-radius: var(--radius); background:linear-gradient(to right,var(--charge) var(--level),transparent var(--level)) content-box }
+#dev-batt::after { content:''; position:absolute; left:24px; width:2px; height:5px; background:var(--text-2); border-radius:var(--radius) }
+.devfields { gap:6px 20px; margin-top:12px }
+.dev-item { font-size:12px; gap:6px; overflow-wrap:anywhere }
+.dev-item label,.devfoot { color:var(--text-2) }
+.dev-item span { font-weight:500 }
+.devfoot { margin-top:8px; font-size:11px; overflow-wrap:anywhere }
+.devfoot.warn { color:var(--warn-ink); background:var(--orange-tint); padding:6px 9px; border-radius: var(--radius); font-size:12px }
+.devbar [hidden],.devfoot:empty,#dev-model:empty,#dev-batt:empty { display:none }
 
 /* 语言切换：复用外观切换按钮的尺寸与态，仅把图标换成文字 */
 .lang-switch {
   display: flex; align-items: center; gap: 2px; padding: 2px;
-  border-radius: 8px; background: var(--ctl);
+  border-radius: var(--radius); background: var(--ctl);
   box-shadow: inset 0 0 0 1px var(--line);
   margin-left: 8px;
   --wails-draggable: no-drag;
@@ -469,4 +489,16 @@ button { font-family: inherit; color: inherit; }
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent, #ff7a29);
   box-shadow: 0 0 0 2px rgba(255, 122, 41, .18);
+}
+
+/* 小窗口自适应：窗口最小 980px，收窄侧栏与留白 */
+@media (max-width: 1100px) {
+  .side { width: 264px; flex: 0 0 264px; }
+  .main { padding: 12px 14px 10px; }
+}
+@media (max-width: 1000px) {
+  .side { width: 228px; flex: 0 0 228px; }
+  .devbar { padding: 12px 16px; margin-bottom: 12px; }
+  .devfields { gap: 4px 14px; }
+  .workdir { max-width: 170px; }
 }
