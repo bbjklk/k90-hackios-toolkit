@@ -1202,10 +1202,15 @@ func (a *App) startInstall(ctx context.Context) error {
 	if s.Battery >= 0 && s.Battery < 20 {
 		return fmt.Errorf("电量 %d%%，不足 20%%，先充电再做完整部署。", s.Battery)
 	}
-	if s.VerifiedBoot != "orange" && !s.Root {
-		return fmt.Errorf("bootloader 状态是 %s，且拿不到 root，停止。", s.VerifiedBoot)
+	// 没 root 这工具一步都走不了：dd 写块设备、读 /proc/bootconfig、su -c 全依赖它。
+	// 单独拦在最前面，提示也写清楚 —— 否则用户会以为是自己 BL 状态的问题，
+	// 真机上就有没 root 却反馈「假回锁识别失败」的。
+	if !s.Root {
+		return fmt.Errorf("拿不到 root（su 不可用），这个工具的所有写操作都需要 root，无法继续。\n"+
+			"请在手机上给 adb shell 授权 root（KernelSU / Magisk 里放行），再重新运行。\n"+
+			"su 输出：%s", orDash(s.RootOut))
 	}
-	if s.VerifiedBoot != "orange" && s.Root {
+	if s.VerifiedBoot != "orange" {
 		a.log.Warn("bootloader 读出来是 " + s.VerifiedBoot + "，但 su 可用——按「被伪装」处理，继续。")
 	}
 	// 官改包常把 ro.boot.flash.locked 改成 1，让系统内应用以为设备已回锁。
