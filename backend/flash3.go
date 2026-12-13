@@ -1208,6 +1208,12 @@ func (a *App) startInstall(ctx context.Context) error {
 	if s.VerifiedBoot != "orange" && s.Root {
 		a.log.Warn("bootloader 读出来是 " + s.VerifiedBoot + "，但 su 可用——按「被伪装」处理，继续。")
 	}
+	// 官改包常把 ro.boot.flash.locked 改成 1，让系统内应用以为设备已回锁。
+	// 这个值不影响 BL，也不影响刷写，但用户看到 1 会以为手机锁了、工具没识别。
+	if ls := classifyLockState(s.VerifiedBoot, s.SpoofedLocked); ls.Kind == LockSpoofed {
+		a.log.Note("检测到假回锁：ro.boot.flash.locked=" + s.SpoofedLocked + "，但 verifiedbootstate=orange，bootloader 实际已解锁。")
+		a.log.Note("这是官改包为了骗过系统内应用（银行 / DRM 等）设的，不影响刷写，继续。")
+	}
 	a.showCapabilityWarning()
 	if !a.assertToken("确认你接受上面这些限制。", "I KNOW") { return errAborted }
 

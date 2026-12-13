@@ -20,6 +20,71 @@ func boolText(v bool) string {
 	if v { return "已存在" }
 	return "未创建"
 }
+
+// LockState 描述 bootloader 锁定状态的真伪。
+//
+// verifiedbootstate 来自 bootloader 传给内核的启动参数，官改包很难伪造；
+// ro.boot.flash.locked 只是 init 阶段设置的一个只读 prop，官改包常用
+// resetprop 把它改成 1，让系统内应用（银行 / DRM / Play Integrity）以为
+// 设备已回锁。这就是「假回锁」：vb=orange 说明 BL 实际已解锁，可以正常刷写，
+// 那个 1 只是给系统内应用看的。
+type LockState struct {
+	Kind string // unlocked / locked / spoofed-locked / conflict / unknown
+	Text string
+}
+
+const (
+	LockUnlocked = "unlocked"
+	LockLocked   = "locked"
+	LockSpoofed  = "spoofed-locked"
+	LockConflict = "conflict"
+	LockUnknown  = "unknown"
+)
+
+// orDash 空值显示为「?」，避免报告里出现「flash.locked=」这种半截内容
+func orDash(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "?"
+	}
+	return v
+}
+
+// isTruthy 兼容 1 / true / yes —— 不同 ROM 对布尔 prop 的写法不一致
+func isTruthy(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+// classifyLockState 交叉比对 verifiedbootstate 与 ro.boot.flash.locked。
+//
+// 判定以 verifiedbootstate 为准：它来自 bootloader 的启动参数，官改包改不动。
+// flash.locked 只作旁证 —— 两者矛盾时，矛盾本身就是「官改包动过手」的证据。
+func classifyLockState(vb, flashLocked string) LockState {
+	vb = strings.ToLower(strings.TrimSpace(vb))
+	locked := isTruthy(flashLocked)
+	switch vb {
+	case "orange":
+		if locked {
+			return LockState{Kind: LockSpoofed, Text: "假回锁（官改包特征，BL 实际已解锁）"}
+		}
+		return LockState{Kind: LockUnlocked, Text: "已解锁"}
+	case "green", "yellow":
+		if locked {
+			return LockState{Kind: LockLocked, Text: "已回锁"}
+		}
+		return LockState{Kind: LockConflict, Text: "状态矛盾（" + vb + " 但 flash.locked=0）"}
+	case "red":
+		return LockState{Kind: LockUnknown, Text: "验证失败（vb=red）"}
+	}
+	if locked {
+		return LockState{Kind: LockLocked, Text: "疑似已回锁（vb=" + vb + "）"}
+	}
+	return LockState{Kind: LockUnknown, Text: "未知（vb=" + vb + "）"}
+}
+
 func round1(v float64) float64 {
 	return float64(int(v*10+0.5)) / 10
 }
@@ -396,6 +461,19 @@ func (a *App) showHealthReport() error {
 	bootColor := ColorRed
 	if s.VerifiedBoot == "orange" { bootColor = ColorGreen } else if s.Root { bootColor = ColorYellow }
 	row("引导状态", s.VerifiedBoot+" / "+s.Vbmeta, bootColor)
+	// 单独一行说明「回锁」是真是假：官改包会把 flash.locked 伪装成 1，
+	// 只看引导状态的话用户分不清「真回锁」和「假回锁」。
+	ls := classifyLockState(s.VerifiedBoot, s.SpoofedLocked)
+	lockColor := ColorDefault
+	switch ls.Kind {
+	case LockUnlocked:
+		lockColor = ColorGreen
+	case LockSpoofed:
+		lockColor = ColorYellow
+	case LockLocked, LockConflict:
+		lockColor = ColorRed
+	}
+	row("回锁状态", ls.Text+"（flash.locked="+orDash(s.SpoofedLocked)+"）", lockColor)
 	row("Root", map[bool]string{true: "有（" + s.RootKind + "）", false: "拿不到"}[s.Root], greenOrRed(s.Root))
 	row("电量", fmt.Sprintf("%d%%", s.Battery), greenOrRed(s.Battery >= 20))
 
