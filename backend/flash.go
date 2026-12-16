@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ============================================================================
@@ -41,6 +42,9 @@ var (
 	reTail        = regexp.MustCompile(`skip=(\d+) seek=(\d+) count=(\d+)`)
 	reF2fsMount   = regexp.MustCompile(`\bf2fs\b`)
 	reDmNode      = regexp.MustCompile(`/dev/block/(dm-\d+)`)
+	// carve 工具输出的 f2fs 段落信息，用于判断尾部是否还有有效数据
+	reF2fsTotalSegs = regexp.MustCompile(`f2fs superblock: total \d+ blocks, (\d+) main segments`)
+	reF2fsNewSegs   = regexp.MustCompile(`f2fs resize target: \d+ blocks \((\d+) main segments\)`)
 )
 
 // pickCarveLayout 决定本次分区规划实际使用的容量。
@@ -57,6 +61,84 @@ func pickCarveLayout(detected CarveLayout, chosen int, hasChoice bool) (CarveLay
 		out.VarGiB = chosen
 	}
 	return out, out.VarGiB != detected.VarGiB
+}
+
+// parseSegmentValid 解析 /proc/fs/f2fs/<dev>/segment_info 的每个 segment 有效块数。
+//
+// 格式：每行 "<起始 segment 号> <x|有效块数> <x|有效块数> ..."，
+// 一行可能覆盖多个连续 segment。与上游 carve 工具里的解析逻辑一致。
+func parseSegmentValid(text string) map[int]int {
+	m := make(map[int]int)
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		seg, err := strconv.Atoi(fields[0])
+		if err != nil {
+			continue
+		}
+		for k, e := range fields[1:] {
+			parts := strings.Split(e, "|")
+			if len(parts) < 2 {
+				continue
+			}
+			v, err := strconv.Atoi(parts[1])
+			if err != nil {
+				continue
+			}
+			m[seg+k] = v
+		}
+	}
+	return m
+}
+
+// tailHasData 判断 [newSegs, totalSegs) 这段尾部是否还有有效块。
+func tailHasData(valid map[int]int, newSegs, totalSegs int) bool {
+	for s := newSegs; s < totalSegs; s++ {
+		if valid[s] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// parseF2fsSegs 从 carve 工具输出里解析 (newSegs, totalSegs)。
+func parseF2fsSegs(text string) (newSegs, totalSegs int, ok bool) {
+	if m := reF2fsTotalSegs.FindStringSubmatch(text); len(m) > 1 {
+		totalSegs, _ = strconv.Atoi(m[1])
+	}
+	if m := reF2fsNewSegs.FindStringSubmatch(text); len(m) > 1 {
+		newSegs, _ = strconv.Atoi(m[1])
+	}
+	return newSegs, totalSegs, newSegs > 0 && totalSegs > newSegs
+}
+
+// tryF2fsGc 触发 fstrim + f2fs 紧急 GC，等尾部 segment 清空。
+//
+// 只靠内核 GC 搬移，不写任何数据；最多等 3 分钟，失败返回 false。
+// gc_urgent 在退出时一定关掉（defer），否则 GC 会一直跑着耗电。
+func (a *App) tryF2fsGc(dmNode string, newSegs, totalSegs int) bool {
+	a.log.Note("尾部 segment 有有效数据，尝试 fstrim + f2fs GC 把数据搬走（最多等 3 分钟）")
+	a.invokeAdb("fstrim /data", true, true)
+	a.invokeAdb("echo 1 > /sys/fs/f2fs/"+dmNode+"/gc_urgent", true, true)
+	defer a.invokeAdb("echo 0 > /sys/fs/f2fs/"+dmNode+"/gc_urgent", true, true)
+
+	deadline := time.Now().Add(180 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(3 * time.Second)
+		seg := a.invokeAdb("cat /proc/fs/f2fs/"+dmNode+"/segment_info", true, true)
+		valid := parseSegmentValid(seg)
+		if len(valid) == 0 {
+			continue
+		}
+		if !tailHasData(valid, newSegs, totalSegs) {
+			a.log.Ok("f2fs GC 完成：尾部 segment 已清空")
+			return true
+		}
+	}
+	a.log.Warn("f2fs GC 等满 3 分钟，尾部仍有有效数据")
+	return false
 }
 
 // stepPlan 等价 Step-Plan
@@ -128,7 +210,22 @@ func (a *App) stepPlan() (*Plan, error) {
 		return nil, fmt.Errorf("超级块无效（是不是从 by-name 读了？必须从 dm 节点读）")
 	}
 	if strings.Contains(text, "segments past new boundary contain valid blocks") {
-		return nil, fmt.Errorf("尾部 segment 有有效数据，缩容会丢数据，拒绝继续")
+		// 尾部有有效数据：先试 fstrim + f2fs 紧急 GC 把数据搬走，再重跑规划。
+		// 很多机器 /data 空间够，但 f2fs 的日志式分配把零散数据落在尾部，
+		// 直接拒绝会让用户卡死在这一步。
+		if newSegs, totalSegs, ok := parseF2fsSegs(text); ok && a.tryF2fsGc(dmNode, newSegs, totalSegs) {
+			// carve 工具读的是 segment_info-before.txt，GC 后必须重新落盘
+			segNew := a.invokeAdb("cat /proc/fs/f2fs/"+dmNode+"/segment_info", true, false)
+			_ = os.WriteFile(filepath.Join(a.cfg.CarveDir, "segment_info-before.txt"), []byte(segNew), 0644)
+			res = a.runCmdObj(hideWindow(exec.Command(py, tool, a.cfg.CarveDir, "--root-gib", strconv.Itoa(carve.RootGiB), "--var-gib", strconv.Itoa(carve.VarGiB))))
+			text = res.Combined
+			for _, l := range strings.Split(text, "\n") { a.log.Note(l) }
+		}
+		if strings.Contains(text, "segments past new boundary contain valid blocks") {
+			return nil, fmt.Errorf("尾部 segment 有有效数据（f2fs GC 后仍有），缩容会丢数据，拒绝继续。\n" +
+				"建议：先把数据盘容量调小（--var-gib 32）再试；或在手机上清理 /data 后重试；\n" +
+				"最彻底的办法是备份 /data 后格式化再部署。")
+		}
 	}
 	if !strings.Contains(text, "all tail segments are empty and safe to shrink") {
 		return nil, fmt.Errorf("未通过 segment 安全校验，拒绝继续")
