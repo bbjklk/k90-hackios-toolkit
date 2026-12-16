@@ -10,6 +10,7 @@ package backend
 // 不试图在阶段中间续（阶段内部的中间态没有可靠的判断依据）。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -247,7 +248,7 @@ func (a *App) deviceAlreadyCarved() bool {
 //
 // 「改没改过」同时看两个来源：断点记录 + 设备上的 darwin 分区实况。
 // 只看断点会漏掉旧版本留下的断点（那时这一步还不记断点）。
-func (a *App) ensurePlanForResume() (*Plan, error) {
+func (a *App) ensurePlanForResume(ctx context.Context) (*Plan, error) {
 	if p, err := a.loadPlan(); err == nil {
 		a.log.Ok(fmt.Sprintf("已恢复上次的分区规划（darwin %d..%d，darwin_var %d..%d）",
 			p.DarwinFirst, p.DarwinLast, p.VarFirst, p.VarLast))
@@ -274,7 +275,7 @@ func (a *App) ensurePlanForResume() (*Plan, error) {
 	}
 
 	a.log.Note("断点里没有可复用的分区规划，且分区表尚未改写 —— 重新探测一次（只读，不碰手机数据）")
-	p, err := a.stepPlan()
+	p, err := a.stepPlan(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("重新探测分区规划失败：%s", fmtErr(err))
 	}

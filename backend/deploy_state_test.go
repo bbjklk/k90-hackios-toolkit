@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,7 +99,7 @@ func TestEnsurePlanForResumePrefersSavedFile(t *testing.T) {
 		t.Fatalf("savePlan 失败：%v", err)
 	}
 
-	got, err := a.ensurePlanForResume()
+	got, err := a.ensurePlanForResume(context.Background())
 	if err != nil {
 		t.Fatalf("ensurePlanForResume 失败：%v", err)
 	}
@@ -125,7 +126,7 @@ func TestEnsurePlanForResumeNeverReturnsNil(t *testing.T) {
 	}
 
 	// 故意不写 plan.json，模拟文件丢失
-	p, err := a.ensurePlanForResume()
+	p, err := a.ensurePlanForResume(context.Background())
 
 	if err == nil {
 		t.Fatal("GPT 已改写但规划丢失时应该明确报错，实际没有报错")
@@ -153,7 +154,7 @@ func TestEnsurePlanForResumeSafeWhenCarveNotDone(t *testing.T) {
 		Done:      []string{"下载 Release", "分区规划"},
 	}
 
-	p, err := a.ensurePlanForResume()
+	p, err := a.ensurePlanForResume(context.Background())
 	// 没有设备 → 必然失败；关键是「失败」而不是「panic」，且不返回半成品
 	if p != nil {
 		t.Fatalf("探测失败时不应返回规划，实际返回 %+v", *p)

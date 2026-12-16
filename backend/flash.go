@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -118,7 +119,13 @@ func parseF2fsSegs(text string) (newSegs, totalSegs int, ok bool) {
 //
 // 只靠内核 GC 搬移，不写任何数据；最多等 3 分钟，失败返回 false。
 // gc_urgent 在退出时一定关掉（defer），否则 GC 会一直跑着耗电。
-func (a *App) tryF2fsGc(dmNode string, newSegs, totalSegs int) bool {
+func (a *App) tryF2fsGc(ctx context.Context, dmNode string, newSegs, totalSegs int) bool {
+	// 先确认内核暴露了 gc_urgent，否则白等 3 分钟
+	probe := a.invokeAdb("cat /sys/fs/f2fs/"+dmNode+"/gc_urgent 2>/dev/null", true, true)
+	if strings.TrimSpace(probe) == "" {
+		a.log.Warn("内核没有 gc_urgent 接口，无法触发紧急 GC")
+		return false
+	}
 	a.log.Note("尾部 segment 有有效数据，尝试 fstrim + f2fs GC 把数据搬走（最多等 3 分钟）")
 	a.invokeAdb("fstrim /data", true, true)
 	a.invokeAdb("echo 1 > /sys/fs/f2fs/"+dmNode+"/gc_urgent", true, true)
@@ -126,7 +133,12 @@ func (a *App) tryF2fsGc(dmNode string, newSegs, totalSegs int) bool {
 
 	deadline := time.Now().Add(180 * time.Second)
 	for time.Now().Before(deadline) {
-		time.Sleep(3 * time.Second)
+		select {
+		case <-ctx.Done():
+			a.log.Warn("已中止，停止等待 f2fs GC")
+			return false
+		case <-time.After(3 * time.Second):
+		}
 		seg := a.invokeAdb("cat /proc/fs/f2fs/"+dmNode+"/segment_info", true, true)
 		valid := parseSegmentValid(seg)
 		if len(valid) == 0 {
@@ -142,7 +154,10 @@ func (a *App) tryF2fsGc(dmNode string, newSegs, totalSegs int) bool {
 }
 
 // stepPlan 等价 Step-Plan
-func (a *App) stepPlan() (*Plan, error) {
+func (a *App) stepPlan(ctx context.Context) (*Plan, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	tool := filepath.Join(a.cfg.RelDir, "hackios-xnu-kernel", "tools", "userdata-dual-carve.py")
 	// 先拿上游默认布局（RootGiB/VarGiB/HasNvram 都从 release 的 carve 工具里读，
 	// 不写死常量，上游改默认值能跟上）。
@@ -213,7 +228,7 @@ func (a *App) stepPlan() (*Plan, error) {
 		// 尾部有有效数据：先试 fstrim + f2fs 紧急 GC 把数据搬走，再重跑规划。
 		// 很多机器 /data 空间够，但 f2fs 的日志式分配把零散数据落在尾部，
 		// 直接拒绝会让用户卡死在这一步。
-		if newSegs, totalSegs, ok := parseF2fsSegs(text); ok && a.tryF2fsGc(dmNode, newSegs, totalSegs) {
+		if newSegs, totalSegs, ok := parseF2fsSegs(text); ok && a.tryF2fsGc(ctx, dmNode, newSegs, totalSegs) {
 			// carve 工具读的是 segment_info-before.txt，GC 后必须重新落盘
 			segNew := a.invokeAdb("cat /proc/fs/f2fs/"+dmNode+"/segment_info", true, false)
 			_ = os.WriteFile(filepath.Join(a.cfg.CarveDir, "segment_info-before.txt"), []byte(segNew), 0644)

@@ -1270,7 +1270,7 @@ func (a *App) startInstall(ctx context.Context) error {
 
 	var plan *Plan
 	if err := a.runNode("分区规划", func() error {
-		p, e := a.stepPlan()
+		p, e := a.stepPlan(ctx)
 		if e != nil {
 			return e
 		}
@@ -1288,7 +1288,7 @@ func (a *App) startInstall(ctx context.Context) error {
 	// 这里绝不重新探测：GPT 可能已改写、/data 可能已缩容，
 	// 再跑一次 carve 工具会算出和现状不符的布局（见 ensurePlanForResume 的注释）。
 	if plan == nil {
-		p, e := a.ensurePlanForResume()
+		p, e := a.ensurePlanForResume(ctx)
 		if e != nil {
 			return e
 		}
