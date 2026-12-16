@@ -25,10 +25,14 @@ import (
 //
 // 每次发版必须同步：这里的 ToolVer、GitHub 的 tag、Release 标题三者一致。
 const (
-	ToolVer = "3.3.0"
+	ToolVer = "4.0.0"
 )
 
 var WhatNew = []string{
+	// ———— v4.0.0（跟随上游 v0.3.3）————
+	"跟随上游到 v0.3.3：蜂窝数据 / 通话 / 短信、隔空投送、屏幕镜像、PiliPlus 修复、温控放宽。",
+	"适配 v0.3.3 的默认启动参数：上游把 wifi 锚点换成了 wifi_awdl=1，wifi=1 仍由本工具注入。",
+	"v0.3.3 的 assemble.py 参数、校验结构、分区默认布局与 v0.2.8 一致，无需重新分区。",
 	// ———— v3.3.0（假回锁识别 + 前端重构）————
 	"新增假回锁识别：官改包把 flash.locked 伪装成 1 时，能区分「真回锁」和「假回锁」，体检报告和部署日志都会明确说明。",
 	"没 root 现在在部署最前面就拦下并说清原因，不再放行到中途才失败。",
@@ -95,19 +99,20 @@ type Release struct {
 var KnownReleases = map[string]Release{
 	"v0.2.6": {Ver: "v0.2.6", Name: "hackios-k90-v0.2.6.tar.gz", Sha: "6e640687d41e47375c0d59ca9acf88ab4fc57027972e91c0d16a0646963ea82f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 	"v0.2.8": {Ver: "v0.2.8", Name: "hackios-k90-v0.2.8.tar.gz", Sha: "6d2ff0a79496c416f20988cc7bc3f4724e2dfc869ff1c42d6b18ab03a0a26b9f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
+	"v0.3.3": {Ver: "v0.3.3", Name: "hackios-k90-v0.3.3.tar.gz", Sha: "36473ba7ed2378e469b626275d6bad522e32902cb2c8ec5324136759abb61d79", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 }
 
 // LatestReleaseVer 默认使用的上游版本。
 //
-// v0.2.8 相对 v0.2.6：
-//   - DEFAULT_CMDLINE 已内置 wifi=1（不再需要注入）
-//   - 新增基带参数 modem=3 bb=1 modem_no_wds=1 modem_nas_usage=2
-//   - 新增 fb_idle_probe=3
-//   - assemble.py 的 release 校验结构变了（没有 PATCHED 机制，需要重新注入）
-//   - mkapfs.py 在 Windows 上用 ProcessPoolExecutor 会崩，需要换成线程池
+// v0.3.3 相对 v0.2.8：
+//   - DEFAULT_CMDLINE 去掉了 wifi_mlo/wifi_station，换成 wifi_awdl=1；
+//     wifi=1 仍需本工具注入（wifi.plist 要求），锚点走 wifi_awdl=1
+//   - 新增基带/蜂窝参数 ipa_data=1 bb_sim_activation=1，modem_no_wds 改为 0
+//   - assemble.py 参数、校验结构、carve 默认布局（16+104 GiB + darwin_nvram）不变
+//   - mkapfs.py 仍用 ProcessPoolExecutor，Windows 线程池补丁照旧
 //
-// v0.2.6 保留在表里，方便回退到已知可用的旧版本。
-const LatestReleaseVer = "v0.2.8"
+// v0.2.6 / v0.2.8 保留在表里，方便回退到已知可用的旧版本。
+const LatestReleaseVer = "v0.3.3"
 
 // 分区布局常量（对应 $Carve）
 type CarveLayout struct {

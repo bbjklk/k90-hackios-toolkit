@@ -512,15 +512,14 @@ func (a *App) showCapabilityWarning() {
 	bar := "  " + strings.Repeat("=", W)
 	a.log.Emit("", ColorDefault)
 	a.log.Emit(bar, ColorYellow)
-	a.log.Emit("   动手之前，先看清这台机器跑 iOS v0.2.6 的实际状态", ColorYellow)
+	a.log.Emit("   动手之前，先看清这台机器跑 iOS v0.3.3 的实际状态", ColorYellow)
 	a.log.Emit(bar, ColorYellow)
 	a.log.Emit("", ColorDefault)
 	a.log.Emit("   还不能用", ColorWhite)
 	for _, x := range []string{
-		"没有声音：扬声器、耳机都不行（audiomxd 起不来）",
-		"没有基带：打不了电话，上不了蜂窝网络（固件加载停在第二阶段）",
-		"蓝牙配对与音频不可用",
-		"卫星定位、前摄人像模式不可用",
+		"没有声音：扬声器、耳机都不行（上游 release notes 未提修复）",
+		"蓝牙音频仍在开发中（配对可用）",
+		"卫星定位、前摄人像模式仍在开发中",
 		"方向、计步、光感、接近传感器在 iOS 里读不到样本",
 	} {
 		a.log.Emit("     · "+x, ColorDarkGray)
@@ -528,7 +527,9 @@ func (a *App) showCapabilityWarning() {
 	a.log.Emit("", ColorDefault)
 	a.log.Emit("   能用但有毛病", ColorWhite)
 	for _, x := range []string{
-		"Wi-Fi 可用。注意：上游默认启动参数缺 wifi=1，不加会完全搜不到网络，本工具合成时自动补上",
+		"Wi-Fi 可用。注意：v0.3.x 默认启动参数又没有 wifi=1，本工具合成时自动补上",
+		"蜂窝数据 / 通话 / 短信：v0.3.0 起打通（上游测试机无 SIM 卡，未复测）",
+		"隔空投送、屏幕镜像（投屏到 Mac）可用",
 		"触觉有层次了：底部上滑进多任务、长按图标、开关、键盘（键盘反馈要在设置里打开）",
 		"插拔充电线 1 秒内更新电池图标与充电状态",
 		"开机 logo 撤下后锁屏保持点亮，顶部常驻灵动岛药丸",
@@ -548,6 +549,7 @@ func (a *App) showCapabilityWarning() {
 		"改写 GPT、在线缩容 /data，全程约 1~2 小时",
 		"iOS 里重启可能落到 fastboot，需要工具拉一把",
 		"拔数据线时偶发整机复位（上游已知问题，原因未查明，与内核 panic 无关）",
+		"温控放宽后机身温度比上一版高：42°C 开始限频，45°C 降到最低档",
 		"上游这版只做过单机验证，发布镜像本身没有做功能复测",
 	} {
 		a.log.Emit("     · "+x, ColorDarkGray)
@@ -565,7 +567,7 @@ func (a *App) showBootInstructions() {
 	a.log.Emit("", ColorDefault)
 	a.log.Emit("     ⚠ 从 iOS 回安卓若停在 fastboot：", ColorRed)
 	a.log.Emit("         fastboot set_active a && fastboot reboot", ColorRed)
-	a.log.Emit("     ⚠ 拔数据线时偶发整机复位（上游 v0.2.6 已知问题），重启后回到菜单重选即可", ColorRed)
+	a.log.Emit("     ⚠ 拔数据线时偶发整机复位（上游已知问题），重启后回到菜单重选即可", ColorRed)
 	a.log.Emit("     ⚠ 澎湃完整包 OTA 会覆盖 loader 槽位，更新后要重刷 boot-ios.img", ColorRed)
 	a.log.Emit("     ⚠ 进 iOS 前务必拔线：插着线时 loader 会停在 WAITING FOR HOST，不会自动进系统", ColorRed)
 	a.log.Emit("", ColorDefault)

@@ -294,8 +294,9 @@ func (a *App) patchListComplete(src string) bool {
 // ensureWifiArg 把 wifi=1 注入上游 mkstandalone.py 的默认 cmdline。
 //
 // 上游 v0.2.6 的 DEFAULT_CMDLINE 有 wifi_mlo=1 / wifi_station=1，却没有 wifi=1；
-// 而 release 里的 root/LaunchDaemons/com.annibale.wifi.plist 写明：内核参数带 wifi=1
-// 时 configd 才会配置射频接口，否则 net_test wifi 启动即退出，iOS 里搜不到任何 Wi-Fi。
+// v0.3.x 换成 wifi_awdl=1，同样没有 wifi=1。而 release 里的
+// root/LaunchDaemons/com.annibale.wifi.plist 写明：内核参数带 wifi=1 时 configd
+// 才会配置射频接口，否则 net_test wifi 启动即退出，iOS 里搜不到任何 Wi-Fi。
 // 实测补上后 Wi-Fi 能正常搜到并连上，所以这里在合成前统一注入。
 func (a *App) ensureWifiArg() bool {
 	p := a.cfg.RelDir + string(os.PathSeparator) + "hackios-xnu-kernel" +
@@ -308,12 +309,17 @@ func (a *App) ensureWifiArg() bool {
 	if strings.Contains(src, "wifi=1 ") {
 		return true // 已注入
 	}
-	// 在 wifi_mlo=1 前插入；找不到退回 wifi_station=1 前
+	// 在 wifi_mlo=1 前插入；找不到依次退回 wifi_station=1 / wifi_awdl=1 前。
+	// v0.3.x 的 DEFAULT_CMDLINE 去掉了 wifi_mlo/wifi_station，换成 wifi_awdl=1，
+	// 但 wifi.plist 仍要求内核参数带 wifi=1，所以第三路锚点必须留着。
 	anchor := `wifi_mlo=1 `
 	if !strings.Contains(src, anchor) {
 		anchor = `wifi_station=1 `
 		if !strings.Contains(src, anchor) {
-			return false
+			anchor = `wifi_awdl=1 `
+			if !strings.Contains(src, anchor) {
+				return false
+			}
 		}
 	}
 	src = strings.Replace(src, anchor, "wifi=1 "+anchor, 1)

@@ -829,10 +829,10 @@ func (a *App) stepAssemble() error {
 	} else {
 		a.log.Warn("mkapfs.py 补丁没打上，Windows 下建 root.apfs 会崩")
 	}
-	// 上游 v0.2.6 默认 cmdline 缺 wifi=1，不加则 iOS 里搜不到任何 Wi-Fi。
-	// v0.2.8 起已内置，这里检测到已存在会直接返回 true。
+	// 上游默认 cmdline 缺 wifi=1（v0.2.6 / v0.3.x 都缺），不加则 iOS 里搜不到任何 Wi-Fi。
+	// v0.2.8 曾内置过，但 v0.3.x 又去掉了，所以这里统一检测/注入。
 	if a.ensureWifiArg() {
-		a.log.Ok("wifi=1 已在默认启动参数里（v0.2.8 起上游自带，v0.2.6 由本工具注入）")
+		a.log.Ok("wifi=1 已在默认启动参数里（上游默认缺这个参数时由本工具注入）")
 	} else {
 		a.log.Warn("启动参数里没有 wifi=1，iOS 里 Wi-Fi 将不可用")
 	}
