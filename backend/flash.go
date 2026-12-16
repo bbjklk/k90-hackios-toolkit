@@ -126,6 +126,10 @@ func (a *App) tryF2fsGc(ctx context.Context, dmNode string, newSegs, totalSegs i
 		a.log.Warn("内核没有 gc_urgent 接口，无法触发紧急 GC")
 		return false
 	}
+	if !a.assertToken("尾部 segment 有有效数据，将执行 fstrim + f2fs 紧急 GC 把数据搬走（只搬移有效块，不删数据）。", "GC TAIL") {
+		a.log.Note("已取消 GC，未做任何修改")
+		return false
+	}
 	a.log.Note("尾部 segment 有有效数据，尝试 fstrim + f2fs GC 把数据搬走（最多等 3 分钟）")
 	a.invokeAdb("fstrim /data", true, true)
 	a.invokeAdb("echo 1 > /sys/fs/f2fs/"+dmNode+"/gc_urgent", true, true)
@@ -237,7 +241,7 @@ func (a *App) stepPlan(ctx context.Context) (*Plan, error) {
 			for _, l := range strings.Split(text, "\n") { a.log.Note(l) }
 		}
 		if strings.Contains(text, "segments past new boundary contain valid blocks") {
-			return nil, fmt.Errorf("尾部 segment 有有效数据（f2fs GC 后仍有），缩容会丢数据，拒绝继续。\n" +
+			return nil, fmt.Errorf("尾部 segment 有有效数据，缩容会丢数据，拒绝继续。\n" +
 				"建议：先把数据盘容量调小（--var-gib 32）再试；或在手机上清理 /data 后重试；\n" +
 				"最彻底的办法是备份 /data 后格式化再部署。")
 		}
