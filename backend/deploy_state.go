@@ -43,6 +43,9 @@ type DeployState struct {
 	// 那时如果拿不到这个值，就会退回上游默认（104 GiB），
 	// 和用户当初选的完全不是一回事。
 	VarGiB int `json:"varGiB,omitempty"`
+	// ReleaseVer 这次部署选用的上游版本（v0.3.3 / v0.3.4-rpmb.1）。
+	// 续接时必须沿用同一个版本，否则会拿错解包目录和校验值。
+	ReleaseVer string `json:"releaseVer,omitempty"`
 }
 
 func (a *App) deployStatePath() string {

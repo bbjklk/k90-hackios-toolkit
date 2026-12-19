@@ -158,8 +158,37 @@ func find7z() string {
 	if pf := os.Getenv("ProgramFiles"); pf != "" {
 		cands = append(cands, filepath.Join(pf, "7-Zip", "7z.exe"))
 	}
+	if pf86 := os.Getenv("ProgramFiles(x86)"); pf86 != "" {
+		cands = append(cands, filepath.Join(pf86, "7-Zip", "7z.exe"))
+	}
 	for _, p := range cands {
 		if fileNonEmpty(p) { return p }
+	}
+	// winget 装的包在 WinGet\Packages 下带哈希后缀，只能通配
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		if matches, err := filepath.Glob(filepath.Join(local, "Microsoft", "WinGet", "Packages", `*7zip*\7z.exe`)); err == nil {
+			for _, m := range matches {
+				if fileNonEmpty(m) { return m }
+			}
+		}
+	}
+	// 便携版或用户自定义安装位置：扫常见盘符下的一两级目录
+	roots := []string{`C:\`, `D:\`, `E:\`, `F:\`}
+	suffixes := []string{
+		`7-Zip\7z.exe`,
+		`*\7-Zip\7z.exe`,
+		`*\*\7-Zip\7z.exe`,
+		`*7-Zip*\7z.exe`,
+		`*\*7-Zip*\7z.exe`,
+	}
+	for _, root := range roots {
+		for _, suf := range suffixes {
+			matches, err := filepath.Glob(root + suf)
+			if err != nil { continue }
+			for _, m := range matches {
+				if fileNonEmpty(m) { return m }
+			}
+		}
 	}
 	return ""
 }
@@ -1222,10 +1251,23 @@ func (a *App) startInstall(ctx context.Context) error {
 	a.showCapabilityWarning()
 	if !a.assertToken("确认你接受上面这些限制。", "I KNOW") { return errAborted }
 
+	// 上游版本选择：续接断点时沿用断点里记录的版本，不再问。
+	st := a.loadDeployState()
+	if st != nil && st.ReleaseVer != "" {
+		if a.applyReleaseChoice(st.ReleaseVer) {
+			a.log.Note("沿用断点里的上游版本：" + st.ReleaseVer)
+		}
+	} else {
+		a.chooseReleaseVersion()
+	}
+
 	// 断点续跑：有未完成的部署就接着上次往下走，而不是从头再来一遍。
 	// 一次完整部署 1~2 小时，中途断一次重头来太折磨。
-	if st := a.loadDeployState(); st != nil {
+	if st != nil {
 		a.deployState = st
+		if a.deployState.ReleaseVer == "" {
+			a.deployState.ReleaseVer = a.cfg.Release.Ver
+		}
 		last := ""
 		if n := len(st.Done); n > 0 {
 			last = st.Done[n-1]
@@ -1244,7 +1286,7 @@ func (a *App) startInstall(ctx context.Context) error {
 		}
 		a.log.Note("想从头开始：点「放弃断点」按钮，或删掉 " + a.deployStatePath())
 	} else {
-		a.deployState = &DeployState{StartedAt: time.Now().Format("2006-01-02 15:04:05")}
+		a.deployState = &DeployState{StartedAt: time.Now().Format("2006-01-02 15:04:05"), ReleaseVer: a.cfg.Release.Ver}
 		a.saveDeployState(a.deployState)
 	}
 

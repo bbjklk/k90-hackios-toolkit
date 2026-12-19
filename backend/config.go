@@ -25,10 +25,15 @@ import (
 //
 // 每次发版必须同步：这里的 ToolVer、GitHub 的 tag、Release 标题三者一致。
 const (
-	ToolVer = "4.0.0"
+	ToolVer = "4.1.0"
 )
 
 var WhatNew = []string{
+	// ———— v4.1.0（7-Zip 直下 + 恢复 GPT 扩容 + 上游版本可选）————
+	"7-Zip 支持国内直下：官方安装包静默安装，winget 连不上时也能补上。",
+	"cryptography 改为必需项：缺了在环境检查就拦下并自动 pip 安装，不再等下载完 8 GB 才报错。",
+	"修：恢复原厂 GPT 后 /data 容量没扩回。重启后自动检查，没扩回就扩回原厂大小。",
+	"部署时可选择上游版本：v0.3.3（正式版）或 v0.3.4-rpmb.1（测试包，修基带掉线，未上机验证）。",
 	// ———— v4.0.0（跟随上游 v0.3.3）————
 	"跟随上游到 v0.3.3：蜂窝数据 / 通话 / 短信、隔空投送、屏幕镜像、PiliPlus 修复、温控放宽。",
 	"适配 v0.3.3 的默认启动参数：上游把 wifi 锚点换成了 wifi_awdl=1，wifi=1 仍由本工具注入。",
@@ -100,6 +105,9 @@ var KnownReleases = map[string]Release{
 	"v0.2.6": {Ver: "v0.2.6", Name: "hackios-k90-v0.2.6.tar.gz", Sha: "6e640687d41e47375c0d59ca9acf88ab4fc57027972e91c0d16a0646963ea82f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 	"v0.2.8": {Ver: "v0.2.8", Name: "hackios-k90-v0.2.8.tar.gz", Sha: "6d2ff0a79496c416f20988cc7bc3f4724e2dfc869ff1c42d6b18ab03a0a26b9f", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 	"v0.3.3": {Ver: "v0.3.3", Name: "hackios-k90-v0.3.3.tar.gz", Sha: "36473ba7ed2378e469b626275d6bad522e32902cb2c8ec5324136759abb61d79", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
+	// v0.3.4-rpmb.1 是上游的 pre-release 测试包（修 #20 基带掉线，作者注明未上机验证）。
+	// 默认不选它；部署时可在版本选择里切过去尝鲜。
+	"v0.3.4-rpmb.1": {Ver: "v0.3.4-rpmb.1", Name: "hackios-k90-v0.3.4-rpmb.1.tar.gz", Sha: "3724216735c0bf578a35101eaa22c9b3453a1c95201ee22cd0c397bdf0d54a34", Repo: "https://github.com/iola1999/hackios-redmi-k90-annibale/releases/download"},
 }
 
 // LatestReleaseVer 默认使用的上游版本。
@@ -207,6 +215,14 @@ func NewConfig(workDir string) (*Config, error) {
 	}
 	// 版本策略：只用白名单里验证过的版本；上游有新版只提示不自动跟。
 	rel, notice := resolveRelease()
+	// 用户上次在部署时选过的上游版本优先（只认白名单里的）。
+	// 选了测试包时清掉「上游已发布 xxx」提示，避免自相矛盾。
+	if v := loadReleaseChoice(); v != "" && v != rel.Ver {
+		if r, ok := KnownReleases[v]; ok {
+			rel = r
+			notice = nil
+		}
+	}
 	c := &Config{
 		WorkDir:   filepath.Clean(abs),
 		BackupDir: filepath.Join(abs, "backup"),
