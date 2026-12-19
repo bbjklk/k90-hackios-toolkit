@@ -25,6 +25,9 @@ import (
 // pythonVersion 下载用的 Python 版本
 const pythonVersion = "3.12.7"
 
+// sevenZipVersion 下载用的 7-Zip 版本（25.01，7-zip.org 官方 a/ 目录长期保留）
+const sevenZipVersion = "2501"
+
 // pythonMirrors 国内源优先，官方源兜底
 func pythonMirrors() []string {
 	f := "python-" + pythonVersion + "-amd64.exe"
@@ -41,6 +44,18 @@ func platformToolsMirrors() []string {
 	return []string{
 		"https://mirrors.cloud.tencent.com/AndroidSDK/" + f,
 		"https://dl.google.com/android/repository/" + f,
+	}
+}
+
+// sevenZipMirrors 7-Zip 安装包下载源。
+// 官方直连优先（7-zip.org 国内一般能通），GitHub 镜像兜底。
+func sevenZipMirrors() []string {
+	f := "7z" + sevenZipVersion + "-x64.exe"
+	return []string{
+		"https://www.7-zip.org/a/" + f,
+		"https://ghfast.top/https://github.com/ip7z/7zip/releases/download/25.01/" + f,
+		"https://ghproxy.net/https://github.com/ip7z/7zip/releases/download/25.01/" + f,
+		"https://github.com/ip7z/7zip/releases/download/25.01/" + f,
 	}
 }
 
@@ -145,6 +160,47 @@ func (a *App) ensurePlatformToolsDownload(ctx context.Context) bool {
 	return false
 }
 
+// ensure7ZipDownload 下载 7-Zip 官方安装包并静默安装。
+//
+// winget 的源（cdn.winget.microsoft.com）国内经常连不上（0x80072efd），
+// 直接下官方 exe 更稳。7-Zip 安装包是 NSIS 风格：/S 静默装到
+// C:\Program Files\7-Zip，可能会弹一次 UAC。
+func (a *App) ensure7ZipDownload(ctx context.Context) bool {
+	dest := filepath.Join(a.cfg.WorkDir, "7z"+sevenZipVersion+"-x64.exe")
+	for _, u := range sevenZipMirrors() {
+		a.log.Step("下载 7-Zip（" + shortURL(u) + "）")
+		if _, err := a.saveWithProgress(ctx, u, dest, "7-Zip"); err != nil {
+			a.log.Warn("下载失败：" + fmtErr(err))
+			continue
+		}
+		st, err := os.Stat(dest)
+		if err != nil || st.Size() < 1<<20 {
+			a.log.Warn("下载到的文件不完整，换下一个源")
+			_ = os.Remove(dest)
+			continue
+		}
+		a.log.Ok(fmt.Sprintf("下载完成（%.1f MB），开始静默安装", float64(st.Size())/(1<<20)))
+		r := a.runCommandTimeout(300*time.Second, dest, "/S")
+		if r.ExitCode == 0 {
+			a.refreshEnvPath()
+			if p := find7z(); p != "" {
+				a.log.Ok("7-Zip 安装完成：" + p)
+				return true
+			}
+			a.log.Warn("安装返回成功，但没找到 7z.exe（可能要重开本工具）")
+			return true
+		}
+		a.log.Warn(fmt.Sprintf("静默安装失败（exit %d）", r.ExitCode))
+		for _, l := range strings.Split(strings.TrimSpace(r.Combined), "\n") {
+			if s := strings.TrimSpace(l); s != "" {
+				a.log.Note("  " + s)
+			}
+		}
+		return false
+	}
+	return false
+}
+
 // unzipTo 把 zip 解到目标目录（保留相对路径）。
 func unzipTo(zipPath, dest string) error {
 	r, err := zip.OpenReader(zipPath)
@@ -197,6 +253,8 @@ func (a *App) downloadEnvComponent(ctx context.Context, name string) bool {
 		return a.ensurePythonDownload(ctx)
 	case "adb", "fastboot":
 		return a.ensurePlatformToolsDownload(ctx)
+	case "7-Zip":
+		return a.ensure7ZipDownload(ctx)
 	}
 	return false
 }

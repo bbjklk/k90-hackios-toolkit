@@ -170,8 +170,11 @@ func (l *LogSink) ManualHelp(id string) {
 		l.Note("     3. 安装时务必勾选 “Add python.exe to PATH”")
 		l.Note("     4. 重开本工具，再跑一次环境检查")
 	case "7zip.7zip":
-		l.Emit("     7-Zip 一般能装上；不行就手动下载。", ColorYellow)
-		l.Note("     https://www.7-zip.org/download.html")
+		l.Emit("     7-Zip 自动安装失败（winget 连不上服务器时常见），手动装很快：", ColorYellow)
+		l.Note("     1. 浏览器打开 https://www.7-zip.org/download.html")
+		l.Note("        或直接下载 64 位安装包：https://www.7-zip.org/a/7z2501-x64.exe")
+		l.Note("     2. 双击安装，默认装到 C:\\Program Files\\7-Zip 即可")
+		l.Note("     3. 装完重开本工具，再跑一次环境检查")
 	default:
 		l.Emit("     可以到对应软件的官网手动下载安装，装完重开本工具。", ColorYellow)
 	}

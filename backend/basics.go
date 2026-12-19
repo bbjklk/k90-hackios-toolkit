@@ -79,11 +79,11 @@ func (a *App) stepEnvironment(install bool) error {
 	for _, k := range bad {
 		it := items[k]
 		switch k {
-		case "Python", "adb", "fastboot":
+		case "Python", "adb", "fastboot", "7-Zip":
 			if a.downloadEnvComponent(ctx, k) {
 				continue
 			}
-			a.log.Note("国内镜像直下没成功，退回 winget 再试一次")
+			a.log.Note("直下没成功，退回 winget 再试一次")
 		}
 		if m := regexpWingetID.FindStringSubmatch(it.Fix); len(m) > 1 {
 			a.repairWithWinget(m[1], 600)
@@ -333,6 +333,17 @@ func (a *App) refreshEnvPath() {
 	_ = os.Setenv("PATH", path)
 }
 
+// dmgsReady 三个 IPSW dmg 是否都已落盘。
+// 都已就绪时用不到解密（aea.py / lzfse / cryptography 都可以跳过）。
+func (a *App) dmgsReady() bool {
+	for _, n := range []string{"os.dmg", "systemos.dmg", "appos.dmg"} {
+		if !fileNonEmpty(filepath.Join(a.cfg.RelDir, "ipsw", n)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) checkEnv() map[string]EnvItem {
 	r := map[string]EnvItem{}
 	// python：找到后把它所在目录插进 PATH，子进程也能用
@@ -381,6 +392,9 @@ func (a *App) checkEnv() map[string]EnvItem {
 		_ = a.runCommandTimeout(15*time.Second, "adb", "start-server")
 	}
 	// cryptography（Python 模块，用 -c import 探测）
+	// 解密 IPSW 的 aea.py 顶部就 import cryptography，所以缺了它部署一定卡在
+	// 「准备 iOS 系统镜像」。只有三个 dmg 都已就绪（用不到解密）时才算可选。
+	haveDmg := a.dmgsReady()
 	if py != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		cryp := hideWindow(exec.CommandContext(ctx, py, "-c", "import cryptography"))
@@ -389,10 +403,10 @@ func (a *App) checkEnv() map[string]EnvItem {
 		if err == nil {
 			r["cryptography"] = EnvItem{Ok: true, Detail: "已安装"}
 		} else {
-			r["cryptography"] = EnvItem{Ok: false, Detail: "未安装", Fix: "pip install cryptography", Optional: true}
+			r["cryptography"] = EnvItem{Ok: false, Detail: "未安装", Fix: "pip install cryptography", Optional: haveDmg}
 		}
 	} else {
-		r["cryptography"] = EnvItem{Ok: false, Detail: "无 Python", Optional: true}
+		r["cryptography"] = EnvItem{Ok: false, Detail: "无 Python", Optional: haveDmg}
 	}
 	// LZFSE：包里自带 lzfse.dll + sitecustomize.py 时挂 PYTHONPATH 给 aea.py 用
 	r["LZFSE"] = a.checkLzfse(py)
@@ -420,7 +434,7 @@ func (a *App) checkLzfse(py string) EnvItem {
 			}
 		}
 	}
-	haveDmg := fileNonEmpty(filepath.Join(a.cfg.RelDir, "ipsw", "os.dmg"))
+	haveDmg := a.dmgsReady()
 	if py == "" {
 		if haveDmg {
 			return EnvItem{Ok: true, Detail: "无 Python，但 dmg 已就绪，用不到", Optional: true}
