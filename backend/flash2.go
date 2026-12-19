@@ -82,7 +82,7 @@ func (a *App) stepRestore() error {
 	if _, e := os.Stat(tail); e != nil { return fmt.Errorf("找不到 GPT 备份：%s —— 没有这两个文件就无法还原分区表。", tail) }
 	if info, _ := os.Stat(head); info != nil && info.Size() != 32768 { return fmt.Errorf("GPT 备份大小不对（应为 32768 字节）") }
 	if info, _ := os.Stat(tail); info != nil && info.Size() != 32768 { return fmt.Errorf("GPT 备份大小不对（应为 32768 字节）") }
-	if !a.assertToken("即将写回原厂分区表，darwin/darwin_var 会被移除。", "RESTORE GPT") { return errAborted }
+	if !a.assertToken("即将写回原厂分区表，darwin/darwin_var 会被移除；重启后会把 /data 扩回原厂大小。", "RESTORE GPT") { return errAborted }
 
 	fbKind := ""
 	target := ""
@@ -136,10 +136,21 @@ func (a *App) stepRestore() error {
 			a.log.Ok(fmt.Sprintf("%s 已写回并校验 %s", j.label, short))
 		}
 		a.log.Ok("分区表已还原（两段都通过回读校验）")
-		a.log.Note("重启后 Android 的 fs_mgr 会自动把 /data 扩回 477 GiB")
+		a.log.Note("重启后 Android 的 fs_mgr 会自动把 /data 扩回原厂大小；没扩回时本工具会再补一次扩容")
 		a.log.Emit("", ColorDefault)
 		ans, ok := a.askText("现在重启？(Y/n)")
-		if ok && !regexpNo.MatchString(ans) { a.runCommand("adb", a.adbArgs("reboot")...) }
+		if ok && !regexpNo.MatchString(ans) {
+			a.runCommand("adb", a.adbArgs("reboot")...)
+			a.log.Note("等待 Android 重启上线（最多 180 秒）…")
+			if a.waitForAndroid(180) {
+				a.log.Ok("Android 已上线")
+				a.expandDataAfterRestore()
+			} else {
+				a.log.Warn("180 秒内没等到 Android 上线；进系统后如果存储容量没恢复，再运行一次「恢复安卓」会自动检测并扩回。")
+			}
+		} else {
+			a.log.Note("没有重启。重启后如果存储容量没恢复，再运行一次「恢复安卓」会自动检测并扩回。")
+		}
 		return nil
 	}
 
@@ -163,6 +174,85 @@ func (a *App) stepRestore() error {
 	a.log.Note("GPT 写回需要 root，请进 Android 后重新运行「恢复安卓」")
 	a.runCommand("fastboot", a.fastbootArgs("reboot")...)
 	return nil
+}
+
+// dataNeedsExpand 比较 userdata 分区字节数与 /data 文件系统当前总字节数。
+//
+// 恢复原厂 GPT 后 userdata 分区变回原厂大小，但 f2fs 文件系统本身还是缩容后
+// 的大小。上游文档说重启后 fs_mgr 会自动 resize.f2fs 扩回，但有用户反馈恢复后
+// 存储容量还是缩容后的大小。差距超过 1 GiB 就认为没扩回，返回 f2fs-resize
+// 需要的 4K 块数。
+func dataNeedsExpand(partBytes, fsBytes int64) (int64, bool) {
+	if partBytes <= 0 || fsBytes <= 0 {
+		return 0, false
+	}
+	if partBytes-fsBytes <= 1<<30 {
+		return 0, false
+	}
+	return partBytes / 4096, true
+}
+
+// parseDfTotalBytes 从 `df -k /data` 输出里取文件系统总大小（字节）。
+// toybox df 输出：Filesystem 1K-blocks Used Available Use% Mounted on
+func parseDfTotalBytes(out string) int64 {
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 6 || f[len(f)-1] != "/data" {
+			continue
+		}
+		kb, err := strconv.ParseInt(f[1], 10, 64)
+		if err == nil && kb > 0 {
+			return kb * 1024
+		}
+	}
+	return 0
+}
+
+// expandDataAfterRestore 恢复原厂 GPT 并重启后，把 /data 的 f2fs 扩回原厂分区大小。
+//
+// 用上游的 f2fs-resize（F2FS_IOC_RESIZE_FS，只改大小不动数据）。如果 fs_mgr
+// 已经自动扩好了就什么都不做；失败只警告，不影响「GPT 已还原」这个结果。
+func (a *App) expandDataAfterRestore() {
+	if !a.testAdbDevice() {
+		a.log.Note("Android 没上线，跳过 /data 扩容检查；进系统后可再运行一次「恢复安卓」。")
+		return
+	}
+	partStr := a.invokeAdb("blockdev --getsize64 /dev/block/by-name/userdata", true, true)
+	partBytes, err := strconv.ParseInt(strings.TrimSpace(partStr), 10, 64)
+	if err != nil || partBytes <= 0 {
+		a.log.Warn("读不到 userdata 分区大小（" + strings.TrimSpace(partStr) + "），跳过扩容检查。")
+		return
+	}
+	fsBytes := parseDfTotalBytes(a.invokeAdb("df -k /data", true, true))
+	if fsBytes <= 0 {
+		a.log.Warn("读不到 /data 文件系统大小，跳过扩容检查。")
+		return
+	}
+	blocks, need := dataNeedsExpand(partBytes, fsBytes)
+	if !need {
+		a.log.Ok(fmt.Sprintf("/data 容量正常（分区 %.1f GiB，文件系统 %.1f GiB）",
+			float64(partBytes)/(1<<30), float64(fsBytes)/(1<<30)))
+		return
+	}
+	a.log.Note(fmt.Sprintf("/data 文件系统还停在 %.1f GiB（分区已是 %.1f GiB），自动扩回…",
+		float64(fsBytes)/(1<<30), float64(partBytes)/(1<<30)))
+	tool := filepath.Join(a.cfg.RelDir, "android", "f2fs-resize")
+	if _, e := os.Stat(tool); e != nil {
+		a.log.Warn("找不到 " + tool + "，无法自动扩容；可在 Android root shell 里执行 resize.f2fs /data")
+		return
+	}
+	if err := a.pushFile(tool, "/data/local/tmp/f2fs-resize"); err != nil {
+		a.log.Warn("推送 f2fs-resize 失败：" + fmtErr(err))
+		return
+	}
+	a.invokeAdb("chmod 755 /data/local/tmp/f2fs-resize", true, false)
+	r := a.invokeAdb(fmt.Sprintf("/data/local/tmp/f2fs-resize /data %d", blocks), true, true)
+	a.log.Note(r)
+	if !strings.Contains(r, "done") {
+		a.log.Warn("自动扩容没成功，可在 Android root shell 里执行 resize.f2fs /data 再试。")
+		return
+	}
+	a.log.Ok(fmt.Sprintf("/data 已扩回 %.1f GiB", float64(partBytes)/(1<<30)))
 }
 
 var (
